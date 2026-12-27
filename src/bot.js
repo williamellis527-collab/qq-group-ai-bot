@@ -1,6 +1,7 @@
 import { loadBotState, saveBotState } from './persistent-store.js';
 import { randomInt } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
+import { renderMenuImage, menuHelpText } from './menu.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -126,31 +127,9 @@ function isAdmin(userId) {
   return (process.env.ADMIN_OPENID || '').split(',').map(x => x.trim()).filter(Boolean).includes(String(userId));
 }
 function helpText() {
-  return [
-    '🤖 QQ 官方机器人功能',
-    '/help - 查看帮助',
-    '/ai 你的问题 - AI 智能问答',
-    '/roll [最大值] - 掷骰子',
-    '/coin - 抛硬币',
-    '/8ball 问题 - 趣味回答',
-    '/小游戏 - 查看群聊小游戏',
-    '/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案',
-    '/真心话、/大冒险 - 随机抽取互动题目',
-    '/抽签 选项A、选项B - 随机选择一个选项',
-    '/签到、/积分、/排行榜 - 群聊积分系统',
-    '/记住 内容 - 保存你的个人长期记忆',
-    '/我的记忆 - 查看已保存的个人记忆',
-    '/忘记 序号 - 删除对应记忆',
-    '/群规 - 查看群聊文明交流提示',
-    '/群管状态 - 查看本群温和防刷屏状态',
-    '/群管开关 开启|关闭 - 管理员切换本群防刷屏',
-    '/表情包 [关键词] - 发送匹配的图片表情包',
-    '/随机表情包 - 随机发送一张图片表情包',
-    '每日老婆 / 今日老婆 - 在群里直接发送即可随机抽选（无需 @机器人）',
-    '/ping - 检查机器人状态',
-    '在群里 @机器人也可以提问。'
-  ].join('\n');
+  return `🤖 小助手功能说明\\n${menuHelpText()}\\n\\n发送「菜单」即可获取完整图片版功能目录。`;
 }
+
 const creatorReplies = [
   '👑 是至高智慧的群主创造了我！我可是群主亲手带到这个世界上的 AI 呢。',
   '当然是咱们的群主啦！没有群主，就没有今天的我。🤖',
@@ -428,14 +407,20 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
           switch (name.toLowerCase()) {
             case 'help': return reply(target, helpText());
+            case '菜单':
+            case '功能菜单': {
+              const menuPath = await renderMenuImage();
+              await client.sendImage(target, { localPath: menuPath });
+              return;
+            }
             case '小游戏':
-              return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
+              return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和签到记录已写入持久化存储；猜数字进行中的游戏在机器人重启后会结束。');
             case '记住': {
               if (!arg.trim()) return reply(target, '请这样使用：/记住 我喜欢简短直接的回答');
               const key = memoryKey(kind, groupOpenid || target.targetId, userId);

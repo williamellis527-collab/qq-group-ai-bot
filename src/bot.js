@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { describeEquipment, describeShip, buildFleetContext, buildEquipmentContext } from './azur-lane.js';
+import { findSticker, randomSticker } from './stickers.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -10,6 +11,7 @@ const keywords = [
 const cooldowns = new Map();
 const groupAutoReplyCooldowns = new Map();
 const userAutoReplyCooldowns = new Map();
+const stickerCooldowns = new Map();
 
 function shouldAutoReplyInGroup(input) {
   const text = String(input || '').trim();
@@ -55,6 +57,8 @@ function helpText() {
     '/roll [最大值] - 掷骰子',
     '/coin - 抛硬币',
     '/8ball 问题 - 趣味回答',
+    '/表情包 [关键词] - 发送匹配的图片表情包',
+    '/随机表情包 - 随机发送一张图片表情包',
     '/ping - 检查机器人状态',
     '在群里 @机器人也可以提问。'
   ].join('\n');
@@ -255,13 +259,24 @@ export function createBot({ client, logger }) {
         return reply(target, `💗 今天你的老婆是：${chosen.displayName}！\n（从机器人在本群见过的 ${members.size} 位群友中随机抽选）`);
       }
 
-      const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|配装|碧蓝)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
           switch (name.toLowerCase()) {
             case 'help': return reply(target, helpText());
             case '碧蓝': return reply(target, azurHelpText());
+            case '表情包':
+            case '随机表情包': {
+              const sticker = name.toLowerCase() === '随机表情包' || !arg.trim()
+                ? await randomSticker()
+                : await findSticker(arg.trim());
+              if (!sticker) {
+                return reply(target, '表情包库里还没有匹配的图片哦。把你喜欢的表情包图片发给机器人管理员导入后，就能使用啦！');
+              }
+              await client.sendImage(target, { localPath: sticker.path });
+              return;
+            }
             case '舰船': {
               if (!arg.trim()) return reply(target, '请这样使用：/舰船 企业');
               return reply(target, await describeShip(arg.trim()));
@@ -337,6 +352,25 @@ export function createBot({ client, logger }) {
       const history = conversations.get(conversationId) || [];
 
       if (kind === 'group') {
+        const stickerCategory = [
+          { words: ['笑死', '哈哈', '绷不住', '笑哭'], category: '笑' },
+          { words: ['哭了', '呜呜', '难过', '伤心'], category: '哭' },
+          { words: ['生气', '气死', '愤怒'], category: '生气' },
+          { words: ['可爱', '贴贴', '喜欢'], category: '可爱' },
+          { words: ['无语', '沉默', '离谱'], category: '无语' }
+        ].find(item => item.words.some(word => text.includes(word)));
+        if (stickerCategory) {
+          const groupKey = String(message.groupOpenid || target.targetId);
+          const lastStickerAt = stickerCooldowns.get(groupKey) || 0;
+          if (now - lastStickerAt >= 60000) {
+            const sticker = await findSticker(stickerCategory.category);
+            if (sticker) {
+              stickerCooldowns.set(groupKey, now);
+              await client.sendImage(target, { localPath: sticker.path });
+              return;
+            }
+          }
+        }
         const match = keywords.find(item => item.words.some(word => text.includes(word)));
         if (match) return reply(target, match.reply);
         if (!shouldAutoReplyInGroup(text)) return;

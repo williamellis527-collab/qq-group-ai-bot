@@ -26,7 +26,7 @@ function helpText() {
 async function askAI(prompt) {
   const key = process.env.AI_API_KEY;
   if (!key) return 'AI 功能尚未配置。管理员需要在部署环境中设置 AI_API_KEY。';
-  const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\\/$/, '');
+  const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
   const url = `${base}/chat/completions`;
   const maxAttempts = 3;

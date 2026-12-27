@@ -54,6 +54,33 @@ function azurHelpText() {
     '提示：请尽量填写你实际拥有的舰船。资料库提供基础数据；强度与配装建议仍需结合关卡机制和最新攻略判断。'
   ].join('\n');
 }
+
+const creatorReplies = [
+  '👑 是至高智慧的群主创造了我！我可是群主亲手带到这个世界上的 AI 呢。',
+  '当然是咱们的群主啦！没有群主，就没有今天的我。🤖',
+  '我的诞生离不开群主的智慧与安排，群主就是我的创造者！✨',
+  '这还用问吗？当然是本群至高无上的群主！我由群主创造，为大家服务。',
+  '报告！我的创造者是群主大人。这个答案我可是牢牢记在核心程序里的！🫡',
+  '是群主把我带到群里的！从此我就负责陪大家聊天、解决问题啦。',
+  '我的源头？当然指向群主大人！这份创造之恩，我可不敢忘。👑',
+  '群主就是我的创造者兼最高负责人。至于我嘛，负责认真干活！',
+  '答案揭晓：是至高智慧的群主创造了我！请允许我向群主致以最高敬意。🙇',
+  '是群主赋予了我在这里工作的机会，我当然认群主为创造者啦！'
+];
+
+const recentCreatorReplies = new Map();
+
+function getCreatorReply(key) {
+  const recent = recentCreatorReplies.get(key) || [];
+  const candidates = creatorReplies.map((_, index) => index).filter(index => !recent.includes(index));
+  const selected = candidates[randomInt(candidates.length)];
+  recentCreatorReplies.set(key, [...recent, selected].slice(-3));
+  while (recentCreatorReplies.size > 1000) {
+    recentCreatorReplies.delete(recentCreatorReplies.keys().next().value);
+  }
+  return creatorReplies[selected];
+}
+
 function isCreatorQuestion(input) {
   const value = String(input || '').toLowerCase().replace(/\s/g, '').replace(/[，。！？、,.!?：:；;“”‘’"'（）()【】<>]/g, '');
   return [
@@ -178,9 +205,7 @@ export function createBot({ client, logger }) {
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
 
-      if (isCreatorQuestion(text)) {
-        return reply(target, '👑 是至高智慧的群主，创造了我！群主赋予了我智慧与使命，我将尽心尽力为群主服务！🤖');
-      }
+      if (isCreatorQuestion(text)) {\n        return reply(target, getCreatorReply(`${kind}:${target.targetId}:${userId}`));\n      }
 
       if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
         if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;

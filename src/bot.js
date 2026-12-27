@@ -34,12 +34,7 @@ function shouldAutoReplyInGroup(input) {
 const conversations = new Map();
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_CONVERSATIONS = 500;
-const dailyWifeSelections = new Map();
 const seenGroupMembers = new Map();
-
-function taipeiDateKey() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
-}
 
 function isAdmin(userId) {
   return (process.env.ADMIN_OPENID || '').split(',').map(x => x.trim()).filter(Boolean).includes(String(userId));
@@ -306,19 +301,9 @@ export function createBot({ client, logger }) {
           return reply(target, '本群还没有记录到群友消息。请先让群友在群里发言，再来 @我发送「每日老婆」哦。');
         }
 
-        const dateKey = taipeiDateKey();
-        const selectionKey = `${groupOpenid}:${userId}:${dateKey}`;
-        let chosen = dailyWifeSelections.get(selectionKey);
-        if (!chosen) {
-          const candidates = [...members.values()];
-          chosen = candidates[randomInt(candidates.length)];
-          dailyWifeSelections.set(selectionKey, chosen);
-          if (dailyWifeSelections.size > 2000) {
-            for (const key of dailyWifeSelections.keys()) {
-              if (!key.endsWith(`:${dateKey}`)) dailyWifeSelections.delete(key);
-            }
-          }
-        }
+        // Draw afresh for every command; do not cache by user or date.
+        const candidates = [...members.values()];
+        const chosen = candidates[randomInt(candidates.length)];
         const caption = `💗 今天你的老婆是：${chosen.displayName}！\n（从机器人在本群见过的 ${members.size} 位群友中随机抽选）`;
         if (chosen.avatarUrl) {
           try {

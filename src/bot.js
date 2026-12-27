@@ -200,7 +200,7 @@ export function createBot({ client, logger }) {
     const id = String(userId);
     const previous = members.get(id);
     const name = String(displayName || '').trim();
-    const safeAvatar = typeof avatarUrl === 'string' && /^https?:\\/\\//i.test(avatarUrl)
+    const safeAvatar = typeof avatarUrl === 'string' && /^https?:\/\//i.test(avatarUrl)
       ? avatarUrl
       : undefined;
     members.set(id, {

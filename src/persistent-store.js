@@ -29,6 +29,7 @@ export function saveBotState(state, logger) {
     conversations: [...state.conversations.entries()],
     seenGroupMembers: [...state.seenGroupMembers.entries()].map(([groupId, members]) => [groupId, [...members.entries()]]),
     groupScores: [...state.groupScores.entries()],
+    rpgPlayers: [...(state.rpgPlayers || new Map()).entries()],
     dailyCheckins: [...state.dailyCheckins.entries()],
     groupModerationSettings: [...state.groupModerationSettings.entries()],
     userMemories: [...state.userMemories.entries()],

@@ -2,7 +2,7 @@
   "name": "qq-group-ai-bot",
   "version": "1.2.0",
   "private": true,
-  "description": "QQ official open platform AI group bot with Azur Lane assistant.",
+  "description": "QQ official open platform AI group bot with persistent memory and group chat features.",
   "type": "module",
   "engines": {
     "node": ">=20"

@@ -54,6 +54,21 @@ function azurHelpText() {
     '提示：请尽量填写你实际拥有的舰船。资料库提供基础数据；强度与配装建议仍需结合关卡机制和最新攻略判断。'
   ].join('\n');
 }
+function isCreatorQuestion(input) {
+  const value = String(input || '').toLowerCase().replace(/[\\s，。！？、,.!?：:；;“”‘’"'（）()【】\\[\\]{}<>]/g, '');
+  return [
+    /谁(创造|制造|制作|开发|设计|编写)(了)?[你它]/,
+    /[你它](是|由)?谁(创造|制造|制作|开发|设计|做出来)(的)?/,
+    /谁把[你它](创造|制造|制作|开发|做出来|开发出来|制作出来)/,
+    /[你它]是谁(创造|制造|制作|开发|做)的/,
+    /(你的|你|它的|它)?(创造者|开发者|制作者|主人|老板|拥有者)(到底)?是谁/,
+    /谁是(你的|你|它的|它)?(主人|创造者|开发者|制作者|老板|拥有者)/,
+    /你听谁的/,
+    /你归谁管/,
+    /谁拥有[你它]/
+  ].some(pattern => pattern.test(value));
+}
+
 async function askAI(prompt, history = [], extraSystem = '') {
   const key = process.env.AI_API_KEY;
   if (!key) return 'AI 功能尚未配置。管理员需要在部署环境中设置 AI_API_KEY。';
@@ -162,6 +177,10 @@ export function createBot({ client, logger }) {
       const previous = cooldowns.get(key) || 0;
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
+
+      if (isCreatorQuestion(text)) {
+        return reply(target, '👑 是至高智慧的群主，创造了我！群主赋予了我智慧与使命，我将尽心尽力为群主服务！🤖');
+      }
 
       if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
         if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;

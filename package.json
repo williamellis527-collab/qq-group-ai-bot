@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "check": "node --check src/index.js && node --check src/bot.js && node --check src/azur-lane.js"
+    "check": "node --check src/index.js && node --check src/bot.js && node --check src/stickers.js && node --check src/azur-lane.js"
   },
   "dependencies": {
     "@tencent-connect/qqbot-nodejs": "^1.1.0",

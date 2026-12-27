@@ -16,42 +16,56 @@ const groupAutoReplyCooldowns = new Map();
 const userAutoReplyCooldowns = new Map();
 const stickerCooldowns = new Map();
 
-function shouldAutoReplyInGroup(input) {
+function shouldAutoReplyInGroup(input, { contextualFollowup = false } = {}) {
   const text = String(input || '').trim();
-  if (text.length < 4 || text.startsWith('/')) return false;
+  if (text.length < 2 || text.startsWith('/')) return false;
   if (/^(?:哈哈+|呵呵+|嗯+|哦+|啊+|[😂🤣😭🥲❤️👍👌]+)$/.test(text)) return false;
+  // Short follow-ups are valid candidates when this user recently had an AI turn.
+  if (contextualFollowup) return true;
 
   const questionPatterns = [
     /[？?]/,
     /(?:小助手|机器人|AI助手|助手)(?:啊|呀|呢|，|,|你)?/,
-    /(?:你觉得|你怎么看|帮忙看看|给个建议|解释一下|帮我分析)/,
-    /(?:怎么|如何|为什么|为啥|咋办|怎么办|能不能|可不可以|有没有|是不是|谁知道|求推荐|求助|请问|帮我|分析一下|推荐一下)/,
-    /(?:吗|呢|嘛)[。！!]?$/
+    /(?:你觉得|你怎么看|帮忙看看|给个建议|解释一下|帮我分析|我想问|想请教)/,
+    /(?:怎么|如何|为什么|为啥|咋办|怎么办|能不能|可不可以|有没有|是不是|谁知道|求推荐|求助|请问|帮我|分析一下|推荐一下|是什么|啥意思|怎么回事)/,
+    /(?:吗|呢|嘛|呀)[。！!]?$/,
+    /^(?:那|所以|然后|还有|另外|可是|但是|不过).{1,80}/
   ];
   const topicPatterns = [
     /(?:游戏|攻略|阵容|抽卡|建造|打捞|毕业|强度|萌新|新手)/,
-    /(?:哈哈|笑死|离谱|真的假的|太难了|好耶|破防|绷不住|救命|谁懂|这也太|我觉得|我发现|今天|刚刚)/,
+    /(?:真的假的|太难了|好耶|破防|救命|谁懂|这也太|我觉得|我发现|今天|刚刚)/,
     /(?:早上好|中午好|晚上好|晚安|吃了吗|下班了|放假了|周末|困死了|饿了)/
   ];
-  const ordinaryChat = text.length >= 10 && !text.includes('://') && Math.random() < 0.06;
+  const ordinaryChat = text.length >= 12 && !text.includes('://') && Math.random() < 0.04;
   return questionPatterns.some(pattern => pattern.test(text)) ||
     topicPatterns.some(pattern => pattern.test(text)) || ordinaryChat;
 }
 const conversations = new Map();
+const lastConversationActivity = new Map();
 const groupRecentMessages = new Map();
 const MAX_GROUP_CONTEXT_MESSAGES = 8;
 const MAX_HISTORY_MESSAGES = 12;
 
-function rememberRecentGroupMessage(groupId, userId, displayName, text) {
+function rememberRecentGroupMessage(groupId, userId, displayName, text, isBot = false) {
   if (!groupId || !text || String(text).startsWith('/')) return;
   const messages = groupRecentMessages.get(groupId) || [];
-  messages.push({ userId: String(userId || ''), name: String(displayName || '群友'), text: String(text).slice(0, 300), at: Date.now() });
+  messages.push({
+    userId: String(userId || ''),
+    name: String(displayName || (isBot ? '小助手' : '群友')),
+    isBot,
+    text: String(text).slice(0, 300),
+    at: Date.now()
+  });
   groupRecentMessages.set(groupId, messages.filter(item => Date.now() - item.at < 5 * 60 * 1000).slice(-MAX_GROUP_CONTEXT_MESSAGES));
   while (groupRecentMessages.size > 500) groupRecentMessages.delete(groupRecentMessages.keys().next().value);
 }
 
 function formatRecentGroupContext(groupId) {
-  return (groupRecentMessages.get(groupId) || []).map(item => `${item.name}：${item.text}`).join('\n');
+  return (groupRecentMessages.get(groupId) || []).map(item => {
+    const speaker = item.isBot ? '小助手（机器人）' : item.name;
+    const ageSeconds = Math.max(0, Math.floor((Date.now() - item.at) / 1000));
+    return `[${ageSeconds}秒前] ${speaker}：${item.text}`;
+  }).join('\n');
 }
 const MAX_CONVERSATIONS = 500;
 const seenGroupMembers = new Map();
@@ -312,7 +326,12 @@ export function createBot({ client, logger }) {
       logger.warn('Cannot reply: QQ SDK did not provide a passive reply target');
       return;
     }
-    return client.sendText(target, String(text).slice(0, 2000));
+    const content = String(text).slice(0, 2000);
+    const result = await client.sendText(target, content);
+    if (target.scope === 'group' && target.targetId) {
+      rememberRecentGroupMessage(target.targetId, '__BOT__', '小助手', content, true);
+    }
+    return result;
   }
 
   function rememberGroupMember(groupOpenid, userId, displayName, avatarUrl) {
@@ -680,6 +699,11 @@ export function createBot({ client, logger }) {
 
       const conversationId = `${kind}:${target.targetId}:${userId}`;
       const history = conversations.get(conversationId) || [];
+      const lastConversationAt = lastConversationActivity.get(conversationId) || 0;
+      const isContextualFollowup = kind === 'group' &&
+        now - lastConversationAt <= 3 * 60 * 1000 &&
+        history.some(item => item.role === 'assistant') &&
+        text.length <= 160;
       const personalNotes = userMemories.get(memoryKey(kind, groupOpenid || target.targetId, userId)) || [];
       const memoryContext = personalNotes.length
         ? `以下是该用户明确要求保存的长期记忆，只在相关时使用：\n${personalNotes.map(item => item.text).join('\n')}`
@@ -711,13 +735,19 @@ export function createBot({ client, logger }) {
         // Explicit @bot messages always get a response. Unmentioned messages
         // must pass a candidate filter and a semantic addressee check.
         if (!isBotMentioned) {
-          if (hasOtherUserMention || process.env.GROUP_AI_REPLY === 'false' || !shouldAutoReplyInGroup(text)) return;
+          if (hasOtherUserMention || process.env.GROUP_AI_REPLY === 'false' ||
+              !shouldAutoReplyInGroup(text, { contextualFollowup: isContextualFollowup })) return;
           autoReplyGroupKey = String(groupOpenid || target.targetId);
-          const groupCooldownMs = Math.max(30000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 45000));
-          const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 120000));
+          const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
+          const userCooldownMs = Math.max(10000, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 60000));
           const lastGroupReply = groupAutoReplyCooldowns.get(autoReplyGroupKey) || 0;
           const lastUserReply = userAutoReplyCooldowns.get(key) || 0;
-          if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) return;
+          if (isContextualFollowup) {
+            // Preserve natural multi-turn chat while still preventing rapid duplicate replies.
+            if (now - lastUserReply < 5000) return;
+          } else if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) {
+            return;
+          }
         }
       }
 
@@ -726,11 +756,13 @@ export function createBot({ client, logger }) {
         const groupSystem = kind === 'group'
           ? [
               '你是这个 QQ 群里有稳定个性的傲娇型 AI 群友「小助手」：嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻薄、不刷屏、不强行插话。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。',
-              '【最高优先级：判断消息是不是在问你】你不是群里所有消息的默认收件人。先结合最近群聊上下文判断当前发言对象：如果消息明显是在问某个群友、回复某个群友、点名或 @ 了其他人，或者只是群友之间的对话，必须只输出精确标记 __NO_REPLY__，不要解释。',
-              '只有在有充分迹象表明群友是在向你「小助手/机器人/AI」提问、征求你的意见或直接与你互动时才回答。单纯出现问号、「你觉得呢」「怎么办」「有人知道吗」等泛化表达，不足以证明是在问你；如果对象不清楚，保持安静并输出 __NO_REPLY__。',
-              '若问题是面向全群的公开提问而非明确问你，也先保持安静；不要抢答。若群友明确叫你、@你，或上下文清楚地把问题交给你，才正常回答。',
+              '【收件人判断】不要要求消息必须出现“AI”“机器人”“小助手”等关键词，也不要要求必须 @ 你。你要像群聊中的真实助手一样，结合当前消息、发言者、最近群聊和该用户与你的上一轮对话判断对象。',
+              '【应当回答】包括：用户正在延续你刚才的回答（例如“然后呢”“第二个呢”“为什么”“还有吗”“那怎么做”）；用户引用、追问或补充你刚才说的内容；没有指向其他群友、且像是在向群内助手咨询的独立知识问题、求建议或求解释；用户明显在直接与你互动。',
+              '【不要回答】包括：明确 @ 或点名其他群友并向其提问；紧接着回复某位群友且语义明显指向那个人；两位群友正在互相交谈、调侃或争论，当前消息属于他们的对话；纯表情、无实际内容的附和；明显不是向你提出的内容。',
+              '【开放问题】不要因为没有出现“AI”字样就沉默。若是一条独立、可回答的知识问题或求助，且上下文没有更明确的人类收件人，可以正常回答；若明显是群友之间的对话则保持安静。',
+              '【连续对话】优先参考当前用户最近与你的问答历史。若当前消息是短句、省略句、代词或承接词，不要孤立理解，必须结合上一轮内容补全含义。',
               '最近群聊上下文（由早到晚）：\n' + (groupContext || '暂无'),
-              '如果判断不应回答，必须只输出 __NO_REPLY__，不得附加标点或其他文字。'
+              '如果能判断是问其他人或明显属于群友私聊式互动，必须只输出精确标记 __NO_REPLY__。如果是自然追问或合理面向助手的问题，直接回答，不要输出标记。'
             ].join('\n\n')
           : '';
         const answer = await askAI(text, history, [groupSystem, memoryContext].filter(Boolean).join('\n\n'));
@@ -753,6 +785,10 @@ export function createBot({ client, logger }) {
           conversations.delete(conversations.keys().next().value);
         }
         conversations.set(conversationId, nextHistory);
+        lastConversationActivity.set(conversationId, now);
+        while (lastConversationActivity.size > MAX_CONVERSATIONS) {
+          lastConversationActivity.delete(lastConversationActivity.keys().next().value);
+        }
         persistState(logger);
         return reply(target, answer);
       } catch (err) {

@@ -161,7 +161,7 @@ function dailyFortune(groupId, userId) {
   ];
   const luckyColors = ['蓝色', '紫色', '绿色', '白色', '粉色', '金色', '黑色'];
   const item = fortunes[seed % fortunes.length];
-  return `🔮 今日运势（${date}）\\n运势等级：${item[0]}\\n综合运势：${item[1]}\\n幸运数字：${(seed % 9) + 1}\\n幸运颜色：${luckyColors[Math.floor(seed / 9) % luckyColors.length]}\\n今日宜：${item[2]}\\n今日忌：${item[3]}\\n\\n哼，今天的运势只供娱乐参考，可别全信了哦！`;
+  return `🔮 今日运势（${date}）\n运势等级：${item[0]}\n综合运势：${item[1]}\n幸运数字：${(seed % 9) + 1}\n幸运颜色：${luckyColors[Math.floor(seed / 9) % luckyColors.length]}\n今日宜：${item[2]}\n今日忌：${item[3]}\n\n哼，今天的运势只供娱乐参考，可别全信了哦！`;
 }
 
 function scoreKey(groupId, userId) { return `${groupId}:${userId}`; }
@@ -339,7 +339,7 @@ export function createBot({ client, logger }) {
         if (holidayGreetingsSent.has(key)) continue;
         try {
           const response = await client.sendText({ scope: 'group', targetId: groupId },
-            `🎉 今天是${holiday.name}！\\n\\n${holiday.message}\\n—— 你们的傲娇小助手`);
+            `🎉 今天是${holiday.name}！\n\n${holiday.message}\n—— 你们的傲娇小助手`);
           holidayGreetingsSent.set(key, { sentAt: new Date().toISOString(), messageId: response?.id || null });
           persistState(logger);
           sent += 1;
@@ -518,7 +518,7 @@ export function createBot({ client, logger }) {
               const key = memoryKey(kind, groupOpenid || target.targetId, userId);
               const notes = userMemories.get(key) || [];
               if (!notes.length) return reply(target, '我还没有保存你的个人记忆。可以发送「/记住 内容」让我记住。');
-              return reply(target, `🧠 我记住了这些内容：\\n${notes.map((item, index) => `${index + 1}. ${item.text}`).join('\\n')}\\n发送「/忘记 序号」可删除。`);
+              return reply(target, `🧠 我记住了这些内容：\n${notes.map((item, index) => `${index + 1}. ${item.text}`).join('\n')}\n发送「/忘记 序号」可删除。`);
             }
             case '忘记': {
               const key = memoryKey(kind, groupOpenid || target.targetId, userId);
@@ -632,7 +632,7 @@ export function createBot({ client, logger }) {
       const history = conversations.get(conversationId) || [];
       const personalNotes = userMemories.get(memoryKey(kind, groupOpenid || target.targetId, userId)) || [];
       const memoryContext = personalNotes.length
-        ? `以下是该用户明确要求保存的长期记忆，只在相关时使用：\\n${personalNotes.map(item => item.text).join('\\n')}`
+        ? `以下是该用户明确要求保存的长期记忆，只在相关时使用：\n${personalNotes.map(item => item.text).join('\n')}`
         : '';
 
       if (kind === 'group') {
@@ -684,7 +684,7 @@ export function createBot({ client, logger }) {
         const groupSystem = kind === 'group'
           ? '你是这个 QQ 群里有稳定个性的傲娇型 AI 群友「小助手」：嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应；被夸时可以嘴硬害羞，遇到求助必须认真帮忙。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。群聊普通消息不一定是提问，允许自然接话，不要每次都给建议或讲大道理。'
           : '';
-        const answer = await askAI(text, history, [groupSystem, memoryContext].filter(Boolean).join('\\n\\n'));
+        const answer = await askAI(text, history, [groupSystem, memoryContext].filter(Boolean).join('\n\n'));
         const nextHistory = [
           ...history,
           { role: 'user', content: text.slice(0, 4000) },

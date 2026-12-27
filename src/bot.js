@@ -59,6 +59,7 @@ function helpText() {
     '/8ball 问题 - 趣味回答',
     '/表情包 [关键词] - 发送匹配的图片表情包',
     '/随机表情包 - 随机发送一张图片表情包',
+    '每日老婆 / 今日老婆 - 在群里直接发送即可随机抽选（无需 @机器人）',
     '/ping - 检查机器人状态',
     '在群里 @机器人也可以提问。'
   ].join('\n');
@@ -282,8 +283,7 @@ export function createBot({ client, logger }) {
         return reply(target, getCreatorReply(`${kind}:${target.targetId}:${userId}`));
       }
 
-      if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
-        if (!isBotMentioned) return;
+      if (kind === 'group' && /^\/?(?:每日老婆|今日老婆)$/.test(text)) {
         if (!groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
 
         const members = seenGroupMembers.get(groupOpenid);

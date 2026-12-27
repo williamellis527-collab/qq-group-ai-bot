@@ -212,16 +212,53 @@ export function createBot({ client, logger }) {
 
   return {
     async handleMessage(message) {
-      const kind = message?.kind;
+      const rawEventType = message?.rawEventType || '';
+      const raw = message?.raw || {};
+      const kind = message?.kind || (
+        rawEventType.startsWith('GROUP_') ? 'group' :
+        rawEventType === 'C2C_MESSAGE_CREATE' ? 'c2c' : undefined
+      );
       if (!['group', 'c2c'].includes(kind)) return;
-      const target = message.replyTarget;
-      const userId = message.senderId;
-      const text = String(message.content || '').trim();
-      if (!target || !text) return;
+
+      // Some QQ group-at payloads can arrive with sparse normalized fields.
+      // Rebuild the passive reply target from the original event when needed.
+      const groupOpenid = groupOpenid || raw.group_openid;
+      const messageId = message.messageId || raw.id;
+      const userId = message.senderId || raw.author?.member_openid || raw.author?.user_openid;
+      const target = message.replyTarget || (
+        kind === 'group' && groupOpenid && messageId
+          ? { scope: 'group', targetId: groupOpenid, msgId: messageId }
+          : kind === 'c2c' && userId && messageId
+            ? { scope: 'c2c', targetId: userId, msgId: messageId }
+            : null
+      );
+      const text = String(message.content ?? raw.content ?? '').trim();
+
+      logger.info({
+        kind,
+        rawEventType,
+        hasReplyTarget: Boolean(message.replyTarget),
+        hasFallbackTarget: Boolean(target),
+        hasMessageId: Boolean(messageId),
+        hasText: Boolean(text)
+      }, 'Inbound QQ message');
+
+      if (!target) {
+        logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
+        return;
+      }
+
+      // A group @ with no text is still a valid request; acknowledge it.
+      if (!text) {
+        if (kind === 'group' && rawEventType === 'GROUP_AT_MESSAGE_CREATE') {
+          return reply(target, '我在呢！有什么事尽管说～');
+        }
+        return;
+      }
 
       // The bot can only include people whose group messages it has actually received.
-      if (kind === 'group' && message.groupOpenid && userId) {
-        rememberGroupMember(message.groupOpenid, userId, message.senderName);
+      if (kind === 'group' && groupOpenid && userId) {
+        rememberGroupMember(groupOpenid, userId, message.senderName || raw.author?.username);
       }
 
       const now = Date.now();
@@ -236,15 +273,15 @@ export function createBot({ client, logger }) {
 
       if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
         if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;
-        if (!message.groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
+        if (!groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
 
-        const members = seenGroupMembers.get(message.groupOpenid);
+        const members = seenGroupMembers.get(groupOpenid);
         if (!members || members.size === 0) {
           return reply(target, '本群还没有记录到群友消息。请先让群友在群里发言，再来 @我发送「每日老婆」哦。');
         }
 
         const dateKey = taipeiDateKey();
-        const selectionKey = `${message.groupOpenid}:${userId}:${dateKey}`;
+        const selectionKey = `${groupOpenid}:${userId}:${dateKey}`;
         let chosen = dailyWifeSelections.get(selectionKey);
         if (!chosen) {
           const candidates = [...members.values()];
@@ -360,7 +397,7 @@ export function createBot({ client, logger }) {
           { words: ['无语', '沉默', '离谱'], category: '无语' }
         ].find(item => item.words.some(word => text.includes(word)));
         if (stickerCategory) {
-          const groupKey = String(message.groupOpenid || target.targetId);
+          const groupKey = String(groupOpenid || target.targetId);
           const lastStickerAt = stickerCooldowns.get(groupKey) || 0;
           if (now - lastStickerAt >= 60000) {
             const sticker = await findSticker(stickerCategory.category);
@@ -375,7 +412,7 @@ export function createBot({ client, logger }) {
         if (match) return reply(target, match.reply);
         if (!shouldAutoReplyInGroup(text)) return;
 
-        const groupKey = String(message.groupOpenid || target.targetId);
+        const groupKey = String(groupOpenid || target.targetId);
         const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
         const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 90000));
         const lastGroupReply = groupAutoReplyCooldowns.get(groupKey) || 0;

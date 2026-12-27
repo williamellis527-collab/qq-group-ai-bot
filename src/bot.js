@@ -205,7 +205,9 @@ export function createBot({ client, logger }) {
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
 
-      if (isCreatorQuestion(text)) {\n        return reply(target, getCreatorReply(`${kind}:${target.targetId}:${userId}`));\n      }
+      if (isCreatorQuestion(text)) {
+        return reply(target, getCreatorReply(`${kind}:${target.targetId}:${userId}`));
+      }
 
       if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
         if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;

@@ -12,7 +12,7 @@ const conversations = new Map();
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_CONVERSATIONS = 500;
 const dailyWifeSelections = new Map();
-const groupMemberCache = new Map();
+const seenGroupMembers = new Map();
 
 function taipeiDateKey() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
@@ -122,36 +122,25 @@ export function createBot({ client, logger }) {
     return client.sendText(target, String(text).slice(0, 2000));
   }
 
-  async function getAllGroupMembers(groupOpenid) {
-    const cached = groupMemberCache.get(groupOpenid);
-    if (cached && Date.now() - cached.fetchedAt < 5 * 60 * 1000) return cached.members;
-
-    const members = [];
-    const seenCursors = new Set();
-    let cursor = '';
-    for (let page = 0; page < 200; page++) {
-      const path = `/v2/groups/${encodeURIComponent(groupOpenid)}/members`;
-      const response = await client.api.get(path, cursor ? { cursor } : {});
-      const pageMembers = Array.isArray(response?.members)
-        ? response.members
-        : Array.isArray(response?.data?.members) ? response.data.members : null;
-      if (!pageMembers) throw new Error('QQ member-list response did not contain a members array');
-
-      members.push(...pageMembers);
-      const nextCursor = response?.next_cursor ?? response?.data?.next_cursor ?? '';
-      if (!nextCursor) break;
-      if (seenCursors.has(nextCursor)) throw new Error('QQ member-list pagination repeated a cursor');
-      seenCursors.add(nextCursor);
-      cursor = nextCursor;
-      if (page === 199) throw new Error('QQ member-list pagination exceeded 200 pages');
+  function rememberGroupMember(groupOpenid, userId, displayName) {
+    if (!groupOpenid || !userId) return;
+    let members = seenGroupMembers.get(groupOpenid);
+    if (!members) {
+      members = new Map();
+      seenGroupMembers.set(groupOpenid, members);
     }
-
-    const unique = [...new Map(members
-      .filter(member => member?.member_openid && member.bot !== true)
-      .map(member => [member.member_openid, member])).values()];
-    if (!unique.length) throw new Error('QQ returned an empty group member list');
-    groupMemberCache.set(groupOpenid, { members: unique, fetchedAt: Date.now() });
-    return unique;
+    const name = String(displayName || '').trim();
+    members.set(String(userId), {
+      displayName: name || '群友（昵称暂不可见）',
+      seenAt: Date.now()
+    });
+    // Keep memory bounded for large or very active groups.
+    while (members.size > 5000) {
+      members.delete(members.keys().next().value);
+    }
+    while (seenGroupMembers.size > 500) {
+      seenGroupMembers.delete(seenGroupMembers.keys().next().value);
+    }
   }
 
   return {
@@ -163,40 +152,40 @@ export function createBot({ client, logger }) {
       const text = String(message.content || '').trim();
       if (!target || !text) return;
 
+      // The bot can only include people whose group messages it has actually received.
+      if (kind === 'group' && message.groupOpenid && userId) {
+        rememberGroupMember(message.groupOpenid, userId, message.senderName);
+      }
+
       const now = Date.now();
       const key = `${kind}:${target.targetId}:${userId}`;
       const previous = cooldowns.get(key) || 0;
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
 
-      if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
+      if (kind === 'group' && /^\\/?每日老婆$/.test(text)) {
         if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;
         if (!message.groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
 
-        try {
-          const dateKey = taipeiDateKey();
-          const selectionKey = `${message.groupOpenid}:${userId}:${dateKey}`;
-          let chosen = dailyWifeSelections.get(selectionKey);
-          if (!chosen) {
-            const members = await getAllGroupMembers(message.groupOpenid);
-            const member = members[randomInt(members.length)];
-            const displayName = String(member.username || member.member_nickname || member.nickname || '').trim() || '一位群友';
-            chosen = { displayName };
-            dailyWifeSelections.set(selectionKey, chosen);
-            if (dailyWifeSelections.size > 2000) {
-              for (const key of dailyWifeSelections.keys()) {
-                if (!key.endsWith(`:${dateKey}`)) dailyWifeSelections.delete(key);
-              }
+        const members = seenGroupMembers.get(message.groupOpenid);
+        if (!members || members.size === 0) {
+          return reply(target, '本群还没有记录到群友消息。请先让群友在群里发言，再来 @我发送「每日老婆」哦。');
+        }
+
+        const dateKey = taipeiDateKey();
+        const selectionKey = `${message.groupOpenid}:${userId}:${dateKey}`;
+        let chosen = dailyWifeSelections.get(selectionKey);
+        if (!chosen) {
+          const candidates = [...members.values()];
+          chosen = candidates[randomInt(candidates.length)];
+          dailyWifeSelections.set(selectionKey, chosen);
+          if (dailyWifeSelections.size > 2000) {
+            for (const key of dailyWifeSelections.keys()) {
+              if (!key.endsWith(`:${dateKey}`)) dailyWifeSelections.delete(key);
             }
           }
-          return reply(target, `💗 今天你的老婆是：${chosen.displayName}！\n（从本群完整成员名单中随机抽选）`);
-        } catch (err) {
-          logger.error({ err, groupOpenid: message.groupOpenid }, 'Daily wife selection failed');
-          if (Number(err?.bizCode) === 11253 || /11253/.test(String(err?.message || ''))) {
-            return reply(target, '暂时无法抽选：QQ 开放平台尚未向这个机器人开放“获取群成员列表”权限（11253）。需要申请接口白名单；目前不会改用活跃成员名单代替。');
-          }
-          return reply(target, '获取本群完整成员名单失败了，请稍后再试。机器人没有使用不完整名单进行抽选。');
         }
+        return reply(target, `💗 今天你的老婆是：${chosen.displayName}！\\n（从机器人在本群见过的 ${members.size} 位群友中随机抽选）`);
       }
 
       const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|配装|碧蓝)(?:\s+([\s\S]*))?$/i);

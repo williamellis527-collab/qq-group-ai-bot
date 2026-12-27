@@ -38,6 +38,30 @@ const seenGroupMembers = new Map();
 const groupGames = new Map();
 const groupScores = new Map();
 const dailyCheckins = new Map();
+const groupModerationSettings = new Map();
+const groupMessageActivity = new Map();
+const moderationNoticeCooldowns = new Map();
+
+function isGroupModerationEnabled(groupId) {
+  return groupModerationSettings.get(groupId) !== false;
+}
+
+function checkGroupSpam(groupId, userId, input, now = Date.now()) {
+  if (!groupId || !userId) return null;
+  const value = String(input || '').trim();
+  if (!value || value.startsWith('/') || /^猜\\s*\\d{1,3}$/.test(value)) return null;
+  const key = scoreKey(groupId, userId);
+  const previous = groupMessageActivity.get(key) || [];
+  const recent = previous.filter(item => now - item.at <= 10000);
+  const normalized = value.replace(/\\s+/g, ' ').slice(0, 160);
+  recent.push({ at: now, text: normalized });
+  groupMessageActivity.set(key, recent);
+  while (groupMessageActivity.size > 10000) groupMessageActivity.delete(groupMessageActivity.keys().next().value);
+  if (recent.filter(item => item.text === normalized).length >= 3) return '短时间内重复发送相同内容';
+  if (recent.length >= 8) return '短时间内连续发送消息过多';
+  return null;
+}
+
 
 function taipeiDateKey() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -77,6 +101,9 @@ function helpText() {
     '/真心话、/大冒险 - 随机抽取互动题目',
     '/抽签 选项A、选项B - 随机选择一个选项',
     '/签到、/积分、/排行榜 - 群聊积分系统',
+    '/群规 - 查看群聊文明交流提示',
+    '/群管状态 - 查看本群温和防刷屏状态',
+    '/群管开关 开启|关闭 - 管理员切换本群防刷屏',
     '/表情包 [关键词] - 发送匹配的图片表情包',
     '/随机表情包 - 随机发送一张图片表情包',
     '每日老婆 / 今日老婆 - 在群里直接发送即可随机抽选（无需 @机器人）',
@@ -149,7 +176,7 @@ async function askAI(prompt, history = [], extraSystem = '') {
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
   const url = `${base}/chat/completions`;
   const maxAttempts = 3;
-  const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是一个像 ChatGPT 一样自然、友善、有耐心的中文 AI 助手。认真理解用户真正想表达的意思，结合上下文回答，不要只匹配关键词；不确定时先澄清，不编造事实。';
+  const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：热情、机灵、友善，带一点轻松幽默和适度吐槽，但不刻薄、不阴阳怪气、不抢群友话题。表达自然口语化，优先简短回应；需要解释时再展开。记住当前对话上下文，不假装知道未提供的个人信息。尊重所有群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
   const systemPrompt = [baseSystem, extraSystem].filter(Boolean).join('\n\n');
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -309,6 +336,20 @@ export function createBot({ client, logger }) {
       }
 
       const now = Date.now();
+
+      if (kind === 'group' && groupOpenid && userId && !senderIsBot && isGroupModerationEnabled(groupOpenid)) {
+        const spamReason = checkGroupSpam(groupOpenid, userId, text, now);
+        if (spamReason) {
+          const noticeKey = scoreKey(groupOpenid, userId);
+          const lastNotice = moderationNoticeCooldowns.get(noticeKey) || 0;
+          if (now - lastNotice >= 60000) {
+            moderationNoticeCooldowns.set(noticeKey, now);
+            return reply(target, `🛡️ 温馨提醒：检测到你${spamReason}，请稍微放慢一点，避免影响群友聊天。若是误判请忽略。`);
+          }
+          return;
+        }
+      }
+
       const key = `${kind}:${target.targetId}:${userId}`;
       const previous = cooldowns.get(key) || 0;
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
@@ -361,7 +402,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -369,6 +410,21 @@ export function createBot({ client, logger }) {
             case 'help': return reply(target, helpText());
             case '小游戏':
               return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
+            case '群规':
+              return reply(target, '📌 群聊交流提示\\n1. 友善交流，尊重其他群友。\\n2. 请勿刷屏、重复发送广告或恶意骚扰。\\n3. 不发布诈骗、钓鱼链接或违法违规内容。\\n4. 发生争执时先冷静沟通，必要时联系群管理员。\\n\\n机器人目前只进行温和防刷屏提醒，不会自动禁言、踢人或删除消息。');
+            case '群管状态': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '群管功能请在群聊中使用。');
+              return reply(target, `🛡️ 本群温和防刷屏：${isGroupModerationEnabled(groupOpenid) ? '已开启' : '已关闭'}\\n检测范围：短时间重复刷同一句、短时间连续发送过多消息。\\n处理方式：提醒当事人，不自动禁言、踢人或删除消息。`);
+            }
+            case '群管开关': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '群管设置请在群聊中使用。');
+              if (!isAdmin(userId)) return reply(target, '只有配置了 ADMIN_OPENID 的机器人管理员可以切换群管功能。');
+              const setting = arg.trim().toLowerCase();
+              if (['开启', '开', 'on', '启用'].includes(setting)) groupModerationSettings.set(groupOpenid, true);
+              else if (['关闭', '关', 'off', '停用'].includes(setting)) groupModerationSettings.set(groupOpenid, false);
+              else return reply(target, '请使用：/群管开关 开启 或 /群管开关 关闭');
+              return reply(target, `🛡️ 本群温和防刷屏已${isGroupModerationEnabled(groupOpenid) ? '开启' : '关闭'}。`);
+            }
             case '猜数字': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '猜数字游戏请在群聊中使用哦。');
               const activeGame = groupGames.get(groupOpenid);
@@ -546,7 +602,7 @@ export function createBot({ client, logger }) {
 
       try {
         const groupSystem = kind === 'group'
-          ? '你正在 QQ 群里自然地参与聊天。只针对当前消息作简洁、有帮助、友善的回应，通常控制在 1 到 4 句话；不要自称被 @，不要重复用户原话，不要把普通闲聊变成长篇科普。涉及碧蓝航线时，优先结合你掌握的游戏知识；不确定的版本、活动或数值要明确说明不确定，不要编造。'
+          ? '你是这个 QQ 群里有稳定个性的 AI 群友「小助手」：热情、机灵、友善，略带幽默，像熟悉群聊气氛的朋友；不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应，通常 1 到 3 句话；可以适度接梗，但不要人身攻击、羞辱或煽动群友冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。涉及碧蓝航线时优先依据已知资料；不确定的版本、活动和数值要明确说明，不要编造。'
           : '';
         const answer = await askAI(text, history, groupSystem);
         const nextHistory = [

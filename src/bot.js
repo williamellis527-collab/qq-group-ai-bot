@@ -232,7 +232,18 @@ export function createBot({ client, logger }) {
             ? { scope: 'c2c', targetId: userId, msgId: messageId }
             : null
       );
-      const text = String(message.content ?? raw.content ?? '').trim();
+      const mentions = Array.isArray(message.mentions)
+        ? message.mentions
+        : Array.isArray(raw.mentions) ? raw.mentions : [];
+      const isBotMentioned = kind === 'group' && (
+        rawEventType === 'GROUP_AT_MESSAGE_CREATE' ||
+        mentions.some(mention => mention?.is_you === true)
+      );
+      // QQ group messages include the literal <@botId> marker in content.
+      // Remove mention markers before matching commands, keywords, or AI prompts.
+      const text = String(message.content ?? raw.content ?? '')
+        .replace(/<@!?[^>]+>\\s*/g, '')
+        .trim();
 
       logger.info({
         kind,
@@ -250,7 +261,7 @@ export function createBot({ client, logger }) {
 
       // A group @ with no text is still a valid request; acknowledge it.
       if (!text) {
-        if (kind === 'group' && rawEventType === 'GROUP_AT_MESSAGE_CREATE') {
+        if (kind === 'group' && isBotMentioned) {
           return reply(target, '我在呢！有什么事尽管说～');
         }
         return;
@@ -410,22 +421,26 @@ export function createBot({ client, logger }) {
         }
         const match = keywords.find(item => item.words.some(word => text.includes(word)));
         if (match) return reply(target, match.reply);
-        if (!shouldAutoReplyInGroup(text)) return;
+        // Explicit @bot messages always get a response; cooldowns only limit
+        // unsolicited group participation.
+        if (!isBotMentioned) {
+          if (!shouldAutoReplyInGroup(text)) return;
 
-        const groupKey = String(groupOpenid || target.targetId);
-        const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
-        const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 90000));
-        const lastGroupReply = groupAutoReplyCooldowns.get(groupKey) || 0;
-        const lastUserReply = userAutoReplyCooldowns.get(key) || 0;
-        if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) return;
-        groupAutoReplyCooldowns.set(groupKey, now);
-        userAutoReplyCooldowns.set(key, now);
+          const groupKey = String(groupOpenid || target.targetId);
+          const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
+          const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 90000));
+          const lastGroupReply = groupAutoReplyCooldowns.get(groupKey) || 0;
+          const lastUserReply = userAutoReplyCooldowns.get(key) || 0;
+          if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) return;
+          groupAutoReplyCooldowns.set(groupKey, now);
+          userAutoReplyCooldowns.set(key, now);
 
-        while (groupAutoReplyCooldowns.size > 1000) {
-          groupAutoReplyCooldowns.delete(groupAutoReplyCooldowns.keys().next().value);
-        }
-        while (userAutoReplyCooldowns.size > 5000) {
-          userAutoReplyCooldowns.delete(userAutoReplyCooldowns.keys().next().value);
+          while (groupAutoReplyCooldowns.size > 1000) {
+            groupAutoReplyCooldowns.delete(groupAutoReplyCooldowns.keys().next().value);
+          }
+          while (userAutoReplyCooldowns.size > 5000) {
+            userAutoReplyCooldowns.delete(userAutoReplyCooldowns.keys().next().value);
+          }
         }
       }
 

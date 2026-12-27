@@ -371,7 +371,11 @@ export function createBot({ client, logger }) {
               return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
             case '猜数字': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '猜数字游戏请在群聊中使用哦。');
-              if (groupGames.has(groupOpenid)) return reply(target, '本群已经有一局猜数字正在进行啦！发送「猜 50」参与，或等这一局结束。');
+              const activeGame = groupGames.get(groupOpenid);
+              if (activeGame && Date.now() - activeGame.startedAt <= 10 * 60 * 1000) {
+                return reply(target, '本群已经有一局猜数字正在进行啦！发送「猜 50」参与，或等这一局结束。');
+              }
+              if (activeGame) groupGames.delete(groupOpenid);
               const answer = randomInt(1, 101);
               groupGames.set(groupOpenid, { answer, attempts: 0, startedAt: Date.now(), starterId: userId });
               return reply(target, '🎯 猜数字游戏开始！我想了一个 1 到 100 之间的整数。群友都可以参与，发送「猜 50」来猜！先猜中的人获得积分。10 分钟内有效。');

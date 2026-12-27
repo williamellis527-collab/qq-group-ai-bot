@@ -1,10 +1,9 @@
 import { randomInt } from 'node:crypto';
-import { describeEquipment, describeShip, buildFleetContext, buildEquipmentContext } from './azur-lane.js';
 import { findSticker, randomSticker } from './stickers.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
-  { words: ['你是谁', '介绍一下'], reply: '我是 QQ 官方机器人 AI 助手，支持智能问答、关键词回复、娱乐指令和碧蓝航线资料查询。发送 /help 查看功能。' },
+  { words: ['你是谁', '介绍一下'], reply: '我是 QQ 群里的小助手，能聊天、玩游戏、发梗图，也能帮忙维护群聊秩序。发送 /help 查看功能。' },
   { words: ['谢谢', '感谢'], reply: '不客气！很高兴能帮到你 😊' },
   { words: ['晚安'], reply: '晚安，祝你今晚有个好梦 🌙' }
 ];
@@ -24,12 +23,13 @@ function shouldAutoReplyInGroup(input) {
     /(?:吗|呢|嘛)[。！!]?$/
   ];
   const topicPatterns = [
-    /(?:碧蓝航线|碧蓝|舰船|舰娘|配队|配装|装备|科研|大世界|活动关卡|主线|META|演习)/i,
     /(?:游戏|攻略|阵容|抽卡|建造|打捞|毕业|强度|萌新|新手)/,
-    /(?:哈哈|笑死|离谱|真的假的|太难了|好耶|破防|绷不住)/ 
+    /(?:哈哈|笑死|离谱|真的假的|太难了|好耶|破防|绷不住|救命|谁懂|这也太|我觉得|我发现|今天|刚刚)/,
+    /(?:早上好|中午好|晚上好|晚安|吃了吗|下班了|放假了|周末|困死了|饿了)/
   ];
+  const ordinaryChat = text.length >= 10 && !/https?:\\/\\//i.test(text) && Math.random() < 0.06;
   return questionPatterns.some(pattern => pattern.test(text)) ||
-    topicPatterns.some(pattern => pattern.test(text));
+    topicPatterns.some(pattern => pattern.test(text)) || ordinaryChat;
 }
 const conversations = new Map();
 const MAX_HISTORY_MESSAGES = 12;
@@ -38,6 +38,46 @@ const seenGroupMembers = new Map();
 const groupGames = new Map();
 const groupScores = new Map();
 const dailyCheckins = new Map();
+const userMemories = new Map();
+let stateLoaded = false;
+
+function persistState(logger) {
+  return saveBotState({
+    conversations, seenGroupMembers, groupScores, dailyCheckins,
+    groupModerationSettings, userMemories
+  }, logger);
+}
+function hydrateMap(target, entries) {
+  target.clear();
+  if (Array.isArray(entries)) for (const entry of entries) {
+    if (Array.isArray(entry) && entry.length === 2) target.set(entry[0], entry[1]);
+  }
+}
+function hydrateState(logger) {
+  if (stateLoaded) return;
+  stateLoaded = true;
+  const state = loadBotState(logger);
+  hydrateMap(conversations, state.conversations);
+  hydrateMap(groupScores, state.groupScores);
+  hydrateMap(dailyCheckins, state.dailyCheckins);
+  hydrateMap(groupModerationSettings, state.groupModerationSettings);
+  hydrateMap(userMemories, state.userMemories);
+  seenGroupMembers.clear();
+  for (const [groupId, members] of state.seenGroupMembers || []) {
+    seenGroupMembers.set(groupId, new Map(Array.isArray(members) ? members : []));
+  }
+  logger.info({ conversations: conversations.size, groups: seenGroupMembers.size,
+    scoreRecords: groupScores.size, memoryProfiles: userMemories.size },
+    'Persistent bot memory loaded');
+}
+function memoryKey(kind, groupId, userId) {
+  return kind === 'group' ? `group:${groupId}:${userId}` : `c2c:${userId}`;
+}
+function addUserMemory(key, note) {
+  const notes = userMemories.get(key) || [];
+  notes.push({ text: note.slice(0, 240), createdAt: new Date().toISOString() });
+  userMemories.set(key, notes.slice(-10));
+}
 const groupModerationSettings = new Map();
 const groupMessageActivity = new Map();
 const moderationNoticeCooldowns = new Map();
@@ -72,6 +112,7 @@ function addGroupPoints(groupId, userId, points) {
   const current = groupScores.get(key) || { groupId, userId, points: 0 };
   current.points += points;
   groupScores.set(key, current);
+  persistState();
   return current.points;
 }
 function getGroupPoints(groupId, userId) { return groupScores.get(scoreKey(groupId, userId))?.points || 0; }
@@ -88,11 +129,6 @@ function helpText() {
     '🤖 QQ 官方机器人功能',
     '/help - 查看帮助',
     '/ai 你的问题 - AI 智能问答',
-    '/舰船 舰船名 - 查询舰船属性、技能和装备槽位',
-    '/装备 装备名 - 查询装备资料',
-    '/配队 用途 | 舰船1、舰船2、舰船3... - 根据你的舰船库存分析配队',
-    '/配装 舰船名 | 用途 - 根据舰船装备槽位和装备资料分析配装',
-    '/碧蓝 - 查看碧蓝航线功能',
     '/roll [最大值] - 掷骰子',
     '/coin - 抛硬币',
     '/8ball 问题 - 趣味回答',
@@ -101,6 +137,9 @@ function helpText() {
     '/真心话、/大冒险 - 随机抽取互动题目',
     '/抽签 选项A、选项B - 随机选择一个选项',
     '/签到、/积分、/排行榜 - 群聊积分系统',
+    '/记住 内容 - 保存你的个人长期记忆',
+    '/我的记忆 - 查看已保存的个人记忆',
+    '/忘记 序号 - 删除对应记忆',
     '/群规 - 查看群聊文明交流提示',
     '/群管状态 - 查看本群温和防刷屏状态',
     '/群管开关 开启|关闭 - 管理员切换本群防刷屏',
@@ -111,23 +150,6 @@ function helpText() {
     '在群里 @机器人也可以提问。'
   ].join('\n');
 }
-function azurHelpText() {
-  return [
-    '⚓ 碧蓝航线助手',
-    '/舰船 舰船名 - 查询舰船技能、属性、装备槽位',
-    '/装备 装备名 - 查询装备类别、属性和适用舰种',
-    '/配队 用途 | 舰船列表 - 根据你拥有的舰船分析阵容',
-    '/配装 舰船名 | 用途 - 根据装备槽位和数据库分析装备选择',
-    '',
-    '配队示例：',
-    '/配队 14图道中 | 独角兽、海伦娜、能代、企业、君主、长门',
-    '配装示例：',
-    '/配装 企业 | Boss战',
-    '',
-    '提示：请尽量填写你实际拥有的舰船。资料库提供基础数据；强度与配装建议仍需结合关卡机制和最新攻略判断。'
-  ].join('\n');
-}
-
 const creatorReplies = [
   '👑 是至高智慧的群主创造了我！我可是群主亲手带到这个世界上的 AI 呢。',
   '当然是咱们的群主啦！没有群主，就没有今天的我。🤖',
@@ -255,6 +277,7 @@ export function createBot({ client, logger }) {
       avatarUrl: safeAvatar || previous?.avatarUrl,
       seenAt: Date.now()
     });
+    persistState(logger);
     // Keep memory bounded for large or very active groups.
     while (members.size > 5000) {
       members.delete(members.keys().next().value);
@@ -308,6 +331,8 @@ export function createBot({ client, logger }) {
         logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
         return;
       }
+
+      hydrateState(logger);
 
       // Record every received group sender, including image-only/empty-text messages.
       const memberRecord = kind === 'group' && !senderIsBot
@@ -402,7 +427,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -410,6 +435,29 @@ export function createBot({ client, logger }) {
             case 'help': return reply(target, helpText());
             case '小游戏':
               return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
+            case '记住': {
+              if (!arg.trim()) return reply(target, '请这样使用：/记住 我喜欢简短直接的回答');
+              const key = memoryKey(kind, groupOpenid || target.targetId, userId);
+              addUserMemory(key, arg.trim());
+              persistState(logger);
+              return reply(target, '🧠 记住啦！以后和你聊天时，我会参考这条记忆。发送「/我的记忆」可以查看，发送「/忘记 序号」可以删除。');
+            }
+            case '我的记忆': {
+              const key = memoryKey(kind, groupOpenid || target.targetId, userId);
+              const notes = userMemories.get(key) || [];
+              if (!notes.length) return reply(target, '我还没有保存你的个人记忆。可以发送「/记住 内容」让我记住。');
+              return reply(target, `🧠 我记住了这些内容：\\n${notes.map((item, index) => `${index + 1}. ${item.text}`).join('\\n')}\\n发送「/忘记 序号」可删除。`);
+            }
+            case '忘记': {
+              const key = memoryKey(kind, groupOpenid || target.targetId, userId);
+              const notes = userMemories.get(key) || [];
+              const index = Number.parseInt(arg.trim(), 10) - 1;
+              if (!Number.isInteger(index) || index < 0 || index >= notes.length) return reply(target, '请提供有效序号，例如：/忘记 1');
+              notes.splice(index, 1);
+              userMemories.set(key, notes);
+              persistState(logger);
+              return reply(target, '🧹 已删除这条个人记忆。');
+            }
             case '群规':
               return reply(target, '📌 群聊交流提示\n1. 友善交流，尊重其他群友。\n2. 请勿刷屏、重复发送广告或恶意骚扰。\n3. 不发布诈骗、钓鱼链接或违法违规内容。\n4. 发生争执时先冷静沟通，必要时联系群管理员。\n\n机器人目前只进行温和防刷屏提醒，不会自动禁言、踢人或删除消息。');
             case '群管状态': {
@@ -422,6 +470,7 @@ export function createBot({ client, logger }) {
               const setting = arg.trim().toLowerCase();
               if (['开启', '开', 'on', '启用'].includes(setting)) groupModerationSettings.set(groupOpenid, true);
               else if (['关闭', '关', 'off', '停用'].includes(setting)) groupModerationSettings.set(groupOpenid, false);
+              persistState(logger);
               else return reply(target, '请使用：/群管开关 开启 或 /群管开关 关闭');
               return reply(target, `🛡️ 本群温和防刷屏已${isGroupModerationEnabled(groupOpenid) ? '开启' : '关闭'}。`);
             }
@@ -454,6 +503,7 @@ export function createBot({ client, logger }) {
               const checkinKey = `${scoreKey(groupOpenid, userId)}:${taipeiDateKey()}`;
               if (dailyCheckins.has(checkinKey)) return reply(target, `你今天已经签到过啦！当前积分：${getGroupPoints(groupOpenid, userId)}。`);
               dailyCheckins.set(checkinKey, true);
+              persistState(logger);
               const total = addGroupPoints(groupOpenid, userId, 5);
               return reply(target, `✅ 签到成功！获得 5 积分。\n当前积分：${total}。明天再来签到吧！`);
             }
@@ -469,7 +519,6 @@ export function createBot({ client, logger }) {
               return reply(target, `🏆 本群积分排行榜\n${lines.join('\n')}\n\n注：当前排行榜显示匿名群友标识，后续可完善昵称关联。`);
             }
 
-            case '碧蓝': return reply(target, azurHelpText());
             case '表情包':
             case '随机表情包': {
               const sticker = name.toLowerCase() === '随机表情包' || !arg.trim()
@@ -480,51 +529,6 @@ export function createBot({ client, logger }) {
               }
               await client.sendImage(target, { localPath: sticker.path });
               return;
-            }
-            case '舰船': {
-              if (!arg.trim()) return reply(target, '请这样使用：/舰船 企业');
-              return reply(target, await describeShip(arg.trim()));
-            }
-            case '装备': {
-              if (!arg.trim()) return reply(target, '请这样使用：/装备 双联装406mm主炮');
-              return reply(target, await describeEquipment(arg.trim()));
-            }
-            case '配队': {
-              if (!arg.trim()) return reply(target, '请这样使用：/配队 用途 | 舰船1、舰船2、舰船3...\n例如：/配队 14图道中 | 独角兽、海伦娜、能代、企业、君主、长门');
-              const [goalPart, shipsPart = ''] = arg.split('|', 2);
-              const shipNames = shipsPart.split(/[，,、\s]+/).map(value => value.trim()).filter(Boolean);
-              if (shipNames.length < 3) {
-                return reply(target, '为了给你真正能用的配队，请在竖线后面写出至少 3 艘你拥有的舰船。\n示例：/配队 Boss战 | 企业、海伦娜、欧根亲王、约克公爵、独角兽、柴郡');
-              }
-              const fleet = await buildFleetContext(shipNames);
-              if (!fleet.found.length) return reply(target, '没有识别到你提供的舰船名称，请检查名称后重试。');
-              const gameContext = [
-                '你现在是《碧蓝航线》配队顾问。以下是从 AzurAPI 社区数据库读取的舰船资料，资料可能有延迟。',
-                '只把下方已查到的舰船视为用户拥有；不要擅自添加未列出的舰船。',
-                '请先分析舰种、阵营、技能描述和装备槽位，再按用户给出的用途给出前排/后排建议。',
-                '如果缺少关卡机制、练度、装备库存或关键船，请明确指出并询问，不要编造技能效果、强度排名或必定通关的结论。',
-                '区分数据库事实与战术推断。装备推荐若缺少装备库存或可靠环境资料，应给出方向和替代原则，不要假装已核验具体装备。',
-                `玩家目标：${goalPart.trim() || '通用配队'}`,
-                `舰船资料：${JSON.stringify(fleet.found)}`,
-                fleet.missing.length ? `未能在数据库识别的名称：${fleet.missing.join('、')}` : ''
-              ].filter(Boolean).join('\n');
-              const prompt = `请为我分析碧蓝航线配队。目标：${goalPart.trim() || '通用'}。我列出的舰船：${shipNames.join('、')}。请给出前排、后排安排、每艘船的职责、队伍优缺点，以及下一步最需要补充的信息。`;
-              return reply(target, await askAI(prompt, [], gameContext));
-            }
-            case '配装': {
-              if (!arg.trim()) return reply(target, '请这样使用：/配装 企业 | Boss战');
-              const [shipQuery, goal = '通用环境'] = arg.split('|', 2);
-              const context = await buildEquipmentContext(shipQuery.trim());
-              if (!context.ship) return reply(target, `没有在资料库中找到舰船“${shipQuery.trim()}”。请检查舰船名称。`);
-              const gearSystem = [
-                '你现在是《碧蓝航线》装备顾问。下面是 AzurAPI 社区数据中的舰船槽位和同类装备候选资料。',
-                '只能从候选装备中提出具体装备名；如果某槽位没有候选装备，就说明资料不足，不要凭空造装备名。',
-                '装备数据不是强度榜。必须根据装备属性、舰船技能和用户的战斗目标解释选择；若缺少护甲类型、轴、关卡或装备强化等级，说明结论可能变化。',
-                '明确区分数据事实和你的战术推断。不要声称候选列表已经按强度排名。',
-                `舰船与装备候选：${JSON.stringify(context)}`
-              ].join('\n');
-              const prompt = `请为《碧蓝航线》的${context.ship.name}推荐装备。用途：${goal.trim() || '通用环境'}。请按装备槽位逐一推荐主选、可替代选项和理由，并说明哪些判断还需要关卡或库存信息才能确定。`;
-              return reply(target, await askAI(prompt, [], gearSystem));
             }
             case 'ping': return reply(target, 'pong 🏓 机器人运行正常。');
             case 'coin': return reply(target, randomInt(2) ? '🪙 正面！' : '🪙 反面！');
@@ -548,12 +552,16 @@ export function createBot({ client, logger }) {
           }
         } catch (err) {
           logger.error({ err, command: name }, 'Command failed');
-          return reply(target, '执行失败了，请稍后再试。游戏资料可能暂时无法加载，请过一会儿重试。');
+          return reply(target, '执行失败了，请稍后再试。');
         }
       }
 
       const conversationId = `${kind}:${target.targetId}:${userId}`;
       const history = conversations.get(conversationId) || [];
+      const personalNotes = userMemories.get(memoryKey(kind, groupOpenid || target.targetId, userId)) || [];
+      const memoryContext = personalNotes.length
+        ? `以下是该用户明确要求保存的长期记忆，只在相关时使用：\\n${personalNotes.map(item => item.text).join('\\n')}`
+        : '';
 
       if (kind === 'group') {
         const stickerCategory = [
@@ -580,11 +588,11 @@ export function createBot({ client, logger }) {
         // Explicit @bot messages always get a response; cooldowns only limit
         // unsolicited group participation.
         if (!isBotMentioned) {
-          if (!shouldAutoReplyInGroup(text)) return;
+          if (process.env.GROUP_AI_REPLY === 'false' || !shouldAutoReplyInGroup(text)) return;
 
           const groupKey = String(groupOpenid || target.targetId);
-          const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
-          const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 90000));
+          const groupCooldownMs = Math.max(30000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 45000));
+          const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 120000));
           const lastGroupReply = groupAutoReplyCooldowns.get(groupKey) || 0;
           const lastUserReply = userAutoReplyCooldowns.get(key) || 0;
           if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) return;
@@ -602,9 +610,9 @@ export function createBot({ client, logger }) {
 
       try {
         const groupSystem = kind === 'group'
-          ? '你是这个 QQ 群里有稳定个性的 AI 群友「小助手」：热情、机灵、友善，略带幽默，像熟悉群聊气氛的朋友；不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应，通常 1 到 3 句话；可以适度接梗，但不要人身攻击、羞辱或煽动群友冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。涉及碧蓝航线时优先依据已知资料；不确定的版本、活动和数值要明确说明，不要编造。'
+          ? '你是这个 QQ 群里有稳定个性的 AI 群友「小助手」：热情、机灵、友善，略带幽默，像熟悉群聊气氛的朋友；不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应，通常 1 到 2 句话；可以适度接梗，也可以在合适时主动提出轻松话题，但不要人身攻击、羞辱或煽动群友冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。群聊普通消息不一定是提问，允许自然接话，不要每次都给建议或讲大道理。'
           : '';
-        const answer = await askAI(text, history, groupSystem);
+        const answer = await askAI(text, history, [groupSystem, memoryContext].filter(Boolean).join('\\n\\n'));
         const nextHistory = [
           ...history,
           { role: 'user', content: text.slice(0, 4000) },
@@ -614,6 +622,7 @@ export function createBot({ client, logger }) {
           conversations.delete(conversations.keys().next().value);
         }
         conversations.set(conversationId, nextHistory);
+        persistState(logger);
         return reply(target, answer);
       } catch (err) {
         logger.error({ err, kind }, 'AI reply failed');

@@ -190,3 +190,50 @@ export async function buildFleetContext(shipNames) {
   }
   return { found, missing };
 }
+
+export async function buildEquipmentContext(shipNameQuery) {
+  const data = await loadAzurLaneData();
+  const matches = searchRecords(data.ships, shipNameQuery, 3);
+  if (!matches.length) return { ship: null, slots: [] };
+  const ship = matches.find(item => normalize(item.names?.cn) === normalize(shipNameQuery)) || matches[0];
+  const slots = (ship.slots || []).map((slot, index) => {
+    const slotName = String(slot?.type || '');
+    const target = normalize(slotName);
+    const candidates = data.equipments
+      .map(equipment => {
+        const category = normalize(equipment.category || equipment.type?.name || '');
+        const focus = normalize(equipment.type?.focus || '');
+        const score = category === target ? 100 : (category && (category.includes(target) || target.includes(category))) ? 70 : (focus && (focus.includes(target) || target.includes(focus))) ? 40 : 0;
+        return { equipment, score };
+      })
+      .filter(item => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map(({ equipment }) => ({
+        name: equipmentName(equipment),
+        category: equipment.category,
+        tiers: equipment.tiers,
+        notes: equipment.misc?.notes,
+        wikiUrl: equipment.wikiUrl
+      }));
+    return {
+      slot: index + 1,
+      type: slotName,
+      efficiency: [slot?.minEfficiency, slot?.maxEfficiency],
+      candidates
+    };
+  });
+  return {
+    ship: {
+      name: shipName(ship),
+      hullType: ship.hullType,
+      nationality: ship.nationality,
+      rarity: ship.rarity,
+      skills: (ship.skills || []).map(skill => ({
+        name: skill.names?.cn || skill.names?.en,
+        description: skill.description
+      }))
+    },
+    slots
+  };
+}

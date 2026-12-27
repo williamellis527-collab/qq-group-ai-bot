@@ -1,0 +1,93 @@
+import { createHash } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+
+export const MENU_SECTIONS = [
+  { title: 'AI 聊天与日常工具', color: '#4F8CFF', items: [
+    ['/ai 你的问题', 'AI 智能问答；也可以直接在群里和我聊天。'],
+    ['普通聊天关键词', '你好、在吗、嗨；谢谢、感谢；晚安；你是谁、介绍一下。'],
+    ['/roll [最大值]', '掷骰子，默认 1–100。'], ['/coin', '抛硬币，随机正面或反面。'],
+    ['/8ball 问题', '趣味问答，抽取一条随机回答。'], ['/ping', '检查机器人是否在线。'],
+    ['/help 或 菜单', '查看文字帮助或生成这张功能菜单图片。']
+  ]},
+  { title: '群聊小游戏', color: '#A16BFF', items: [
+    ['/小游戏', '查看小游戏玩法说明。'], ['/猜数字', '开启 1–100 猜数字；全群都能参与。'],
+    ['猜 50', '提交猜测数字；先猜中者获得 3–12 积分。'], ['/真心话', '随机抽取一条真心话问题。'],
+    ['/大冒险', '随机抽取一个轻松挑战。'], ['/抽签 A、B、C', '从至少两个、最多 20 个选项中随机选一个。']
+  ]},
+  { title: '积分与个人记忆', color: '#16A58A', items: [
+    ['/签到', '每天签到获得 5 积分（按台北日期计算）。'], ['/积分', '查看自己在本群的积分。'],
+    ['/排行榜', '查看本群积分前十名。'], ['/记住 内容', '保存你希望我以后记住的个人信息或偏好。'],
+    ['/我的记忆', '查看我为你保存的记忆。'], ['/忘记 序号', '删除指定的一条个人记忆。']
+  ]},
+  { title: '群聊管理', color: '#E28A36', items: [
+    ['/群规', '查看群聊文明交流提示。'], ['/群管状态', '查看本群温和防刷屏是否开启。'],
+    ['/群管开关 开启|关闭', '管理员切换防刷屏提醒；需配置 ADMIN_OPENID。'],
+    ['/welcome 欢迎语', '管理员发送自定义欢迎文案；需配置 ADMIN_OPENID。'],
+    ['自动防刷屏', '检测重复内容或连续高频发言并温和提醒；不禁言、不踢人、不删消息。']
+  ]},
+  { title: '群聊娱乐与表情包', color: '#E45C83', items: [
+    ['每日老婆 / 今日老婆', '直接在群里发送，不用 @；从机器人见过的本群群友中随机抽选。'],
+    ['/表情包 关键词', '按文件名关键词发送匹配的表情包图片。'], ['/随机表情包', '随机发送一张表情包图片。'],
+    ['自动表情包触发词', '笑死、哈哈、绷不住；哭了、呜呜、难过；生气、气死；可爱、贴贴；无语、沉默、离谱。']
+  ]},
+  { title: '主动接话与机器人性格', color: '#2996B7', items: [
+    ['主动参与群聊', '收到群消息后，遇到提问、聊天话题或少量普通闲聊时低频接话。'],
+    ['创造者问题', '发送“谁创造了你”“你的主人是谁”等类似问题，机器人会回答群主是创造者。'],
+    ['群聊礼仪', '友善、机灵、轻松幽默；避免刷屏、人身攻击和挑起争执。']
+  ]}
+];
+
+function xml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
+}
+function wrapText(input, maxChars = 47) {
+  const chars = Array.from(String(input));
+  const lines = [];
+  while (chars.length) lines.push(chars.splice(0, maxChars).join(''));
+  return lines.length ? lines : [''];
+}
+function buildSvg() {
+  const width = 1080, pad = 48, cardWidth = width - pad * 2;
+  const sections = MENU_SECTIONS.map(section => ({
+    ...section, items: section.items.map(([trigger, description]) => ({ trigger, lines: wrapText(description) }))
+  }));
+  const heights = sections.map(section => 84 + section.items.reduce((sum, item) => sum + 44 + item.lines.length * 29, 0) + 24);
+  const height = 290 + heights.reduce((a, b) => a + b, 0) + 95;
+  let y = 270;
+  const cards = [];
+  sections.forEach((section, index) => {
+    const h = heights[index];
+    cards.push(`<rect x="${pad}" y="${y}" width="${cardWidth}" height="${h}" rx="28" fill="#fff" stroke="#E8ECF4" stroke-width="2"/><rect x="${pad}" y="${y}" width="12" height="${h}" rx="6" fill="${section.color}"/>`);
+    cards.push(`<text x="${pad+34}" y="${y+55}" font-size="32" font-weight="700" fill="#18243A">${xml(section.title)}</text>`);
+    let iy = y + 100;
+    section.items.forEach(item => {
+      cards.push(`<text x="${pad+36}" y="${iy}" font-size="24" font-weight="700" fill="${section.color}">${xml(item.trigger)}</text>`);
+      iy += 34;
+      item.lines.forEach(line => { cards.push(`<text x="${pad+36}" y="${iy}" font-size="21" fill="#536078">${xml(line)}</text>`); iy += 29; });
+      iy += 10;
+    });
+    y += h + 22;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EEF4FF"/><stop offset="1" stop-color="#F8F2FF"/></linearGradient><linearGradient id="hero" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#345FEA"/><stop offset="1" stop-color="#8A55D9"/></linearGradient></defs>
+    <rect width="100%" height="100%" fill="url(#bg)"/><circle cx="980" cy="75" r="170" fill="#fff" opacity=".28"/>
+    <rect x="${pad}" y="38" width="${cardWidth}" height="200" rx="34" fill="url(#hero)"/>
+    <text x="86" y="112" font-size="26" fill="#DCE7FF" font-weight="600">QQ GROUP AI ASSISTANT</text>
+    <text x="86" y="174" font-size="54" fill="#fff" font-weight="800">小助手 · 功能菜单</text>
+    <text x="86" y="213" font-size="22" fill="#E8EFFF">发送对应指令即可使用 · 不需要记住所有玩法</text>
+    ${cards.join('')}
+    <text x="540" y="${height-58}" font-size="19" fill="#69758B" text-anchor="middle">提示：群消息接收范围受 QQ 开放平台权限限制 · 菜单随功能目录自动更新</text>
+  </svg>`;
+}
+export async function renderMenuImage() {
+  const svg = buildSvg();
+  const hash = createHash('sha256').update(svg).digest('hex').slice(0, 16);
+  const outputPath = path.join(os.tmpdir(), `qq-bot-menu-${hash}.png`);
+  await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(outputPath);
+  return outputPath;
+}
+export function menuHelpText() {
+  return MENU_SECTIONS.map(section => `【${section.title}】\\n${section.items.map(([trigger, description]) => `${trigger}：${description}`).join('\\n')}`).join('\\n\\n');
+}

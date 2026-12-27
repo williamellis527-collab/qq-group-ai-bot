@@ -17,7 +17,7 @@
 ## 碧蓝航线资料
 
 机器人按需从 AzurAPI 社区维护的数据仓库读取舰船与装备 JSON，并在进程内缓存 24 小时；不会在每条消息时重复下载。首次查询需要网络连接。资料源：
-- [AzurAPI 项目文档](https://azurlapi.github.io/v2/)
+- [AzurAPI 项目文档](https://azurapi.github.io/v2/)
 - [AzurAPI 数据仓库](https://github.com/AzurAPI/azurapi-js-setup)
 
 当前数据库适合查询舰船基础属性、技能描述、装备槽位、装备类别和适用舰种。配队与配装分析会把查到的数据交给现有 AI 模型进行分析；模型输出属于战术建议，不是官方结论。装备候选列表并非强度榜，具体选择仍需结合最新中文攻略、关卡护甲、战斗轴和玩家库存核验。

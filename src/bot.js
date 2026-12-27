@@ -26,24 +26,57 @@ function helpText() {
 async function askAI(prompt) {
   const key = process.env.AI_API_KEY;
   if (!key) return 'AI 功能尚未配置。管理员需要在部署环境中设置 AI_API_KEY。';
-  const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\\/$/, '');
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
-  const response = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: process.env.AI_SYSTEM_PROMPT || '你是一个友善、简洁、守规矩的 QQ 群聊助手。优先使用中文回答。' },
-        { role: 'user', content: prompt.slice(0, 4000) }
-      ],
-      max_tokens: 700
-    }),
-    signal: AbortSignal.timeout(90000)
-  });
-  if (!response.ok) throw new Error(`AI provider returned HTTP ${response.status}`);
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content?.trim() || '这次没有生成有效回答，请稍后再试。';
+  const url = `${base}/chat/completions`;
+  const maxAttempts = 3;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: process.env.AI_SYSTEM_PROMPT || '你是一个友善、简洁、守规矩的 QQ 群聊助手。优先使用中文回答。' },
+            { role: 'user', content: prompt.slice(0, 4000) }
+          ],
+          max_tokens: 700
+        }),
+        signal: AbortSignal.timeout(90000)
+      });
+    } catch (err) {
+      const retryable = err?.name === 'TimeoutError' || err?.name === 'TypeError';
+      if (!retryable || attempt === maxAttempts) throw err;
+      const delay = 1000 * (2 ** (attempt - 1)) + randomInt(0, 500);
+      await new Promise(resolve => setTimeout(resolve, delay));
+      continue;
+    }
+
+    if (response.ok) {
+      const data = await response.json();
+      return data.choices?.[0]?.message?.content?.trim() || '这次没有生成有效回答，请稍后再试。';
+    }
+
+    const status = response.status;
+    const detail = (await response.text()).slice(0, 500);
+    const retryable = [429, 500, 502, 503, 504].includes(status);
+    if (!retryable || attempt === maxAttempts) {
+      throw new Error(`AI provider returned HTTP ${status}${detail ? `: ${detail}` : ''}`);
+    }
+
+    const retryAfter = Number(response.headers.get('retry-after'));
+    const serverDelay = Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 8000)
+      : 0;
+    const backoff = 1000 * (2 ** (attempt - 1));
+    const delay = Math.max(serverDelay, backoff) + randomInt(0, 500);
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+
+  throw new Error('AI provider request failed after retries');
 }
 
 export function createBot({ client, logger }) {

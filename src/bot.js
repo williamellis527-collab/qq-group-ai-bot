@@ -242,7 +242,7 @@ export function createBot({ client, logger }) {
       // QQ group messages include the literal <@botId> marker in content.
       // Remove mention markers before matching commands, keywords, or AI prompts.
       const text = String(message.content ?? raw.content ?? '')
-        .replace(/<@!?[^>]+>\\s*/g, '')
+        .replace(/<@!?[^>]+>\s*/g, '')
         .trim();
 
       logger.info({
@@ -283,7 +283,7 @@ export function createBot({ client, logger }) {
       }
 
       if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
-        if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;
+        if (!isBotMentioned) return;
         if (!groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
 
         const members = seenGroupMembers.get(groupOpenid);

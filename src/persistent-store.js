@@ -31,7 +31,8 @@ export function saveBotState(state, logger) {
     groupScores: [...state.groupScores.entries()],
     dailyCheckins: [...state.dailyCheckins.entries()],
     groupModerationSettings: [...state.groupModerationSettings.entries()],
-    userMemories: [...state.userMemories.entries()]
+    userMemories: [...state.userMemories.entries()],
+    holidayGreetingsSent: [...state.holidayGreetingsSent.entries()]
   };
   const tempFile = `${dataFile}.${process.pid}.tmp`;
   try {

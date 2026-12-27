@@ -7,6 +7,9 @@ const keywords = [
   { words: ['晚安'], reply: '晚安，祝你今晚有个好梦 🌙' }
 ];
 const cooldowns = new Map();
+const conversations = new Map();
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_CONVERSATIONS = 500;
 
 function isAdmin(userId) {
   return (process.env.ADMIN_OPENID || '').split(',').map(x => x.trim()).filter(Boolean).includes(String(userId));
@@ -23,7 +26,7 @@ function helpText() {
     '在群里 @机器人也可以提问。'
   ].join('\n');
 }
-async function askAI(prompt) {
+async function askAI(prompt, history = []) {
   const key = process.env.AI_API_KEY;
   if (!key) return 'AI 功能尚未配置。管理员需要在部署环境中设置 AI_API_KEY。';
   const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
@@ -40,7 +43,8 @@ async function askAI(prompt) {
         body: JSON.stringify({
           model,
           messages: [
-            { role: 'system', content: process.env.AI_SYSTEM_PROMPT || '你是一个友善、简洁、守规矩的 QQ 群聊助手。优先使用中文回答。' },
+            { role: 'system', content: process.env.AI_SYSTEM_PROMPT || '你是一个像 ChatGPT 一样自然、友善、有耐心的中文 AI 助手。认真理解用户真正想表达的意思，结合上下文回答，不要只匹配关键词；不确定时先澄清，不编造事实。' },
+            ...history.slice(-MAX_HISTORY_MESSAGES),
             { role: 'user', content: prompt.slice(0, 4000) }
           ],
           max_tokens: 700
@@ -137,24 +141,30 @@ export function createBot({ client, logger }) {
         }
       }
 
-      if (kind === 'group') {
+      const conversationId = `${kind}:${target.targetId}:${userId}`;
+      const history = conversations.get(conversationId) || [];
+
+      if (kind === 'group' && process.env.GROUP_AI_REPLY !== 'true') {
         const match = keywords.find(item => item.words.some(word => text.includes(word)));
         if (match) return reply(target, match.reply);
-        // Official group message events are permission- and event-subscription-
-        // controlled. Only messages actually delivered by QQ are processed.
-        try {
-          if (process.env.GROUP_AI_REPLY === 'true') return reply(target, await askAI(text));
-        } catch (err) {
-          logger.error({ err }, 'Group AI reply failed');
-          return reply(target, 'AI 暂时开小差了，请稍后再试。');
+        return;
+      }
+
+      try {
+        const answer = await askAI(text, history);
+        const nextHistory = [
+          ...history,
+          { role: 'user', content: text.slice(0, 4000) },
+          { role: 'assistant', content: answer.slice(0, 4000) }
+        ].slice(-MAX_HISTORY_MESSAGES);
+        if (!conversations.has(conversationId) && conversations.size >= MAX_CONVERSATIONS) {
+          conversations.delete(conversations.keys().next().value);
         }
-      } else {
-        try {
-          return reply(target, await askAI(text));
-        } catch (err) {
-          logger.error({ err }, 'C2C AI reply failed');
-          return reply(target, 'AI 暂时不可用，请稍后再试。');
-        }
+        conversations.set(conversationId, nextHistory);
+        return reply(target, answer);
+      } catch (err) {
+        logger.error({ err, kind }, 'AI reply failed');
+        return reply(target, '我收到你的消息了，但 AI 服务暂时繁忙或连接超时。请稍后再 @ 我试一次。');
       }
     }
   };

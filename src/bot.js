@@ -127,7 +127,7 @@ function isAdmin(userId) {
   return (process.env.ADMIN_OPENID || '').split(',').map(x => x.trim()).filter(Boolean).includes(String(userId));
 }
 function helpText() {
-  return `🤖 小助手功能说明\\n${menuHelpText()}\\n\\n发送「菜单」即可获取完整图片版功能目录。`;
+  return `🤖 小助手功能说明\n${menuHelpText()}\n\n发送「菜单」即可获取完整图片版功能目录。`;
 }
 
 const creatorReplies = [

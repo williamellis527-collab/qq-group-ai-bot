@@ -1,5 +1,6 @@
 import { loadBotState, saveBotState } from './persistent-store.js';
 import { handleRpgCommand, rpgPlayers } from './rpg.js';
+import { renderRpgCard } from './rpg-card.js';
 import { randomInt, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
@@ -490,7 +491,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG职业|RPG帮助|RPG签到|RPG排行榜)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -595,6 +596,7 @@ export function createBot({ client, logger }) {
 
             case '创建角色':
             case '我的角色':
+            case 'RPG角色卡':
             case 'RPG职业':
             case 'RPG帮助':
             case 'RPG签到':
@@ -603,10 +605,21 @@ export function createBot({ client, logger }) {
               const result = handleRpgCommand({
                 groupId: groupOpenid, userId,
                 displayName: seenGroupMembers.get(groupOpenid)?.get(userId)?.displayName || displayName || '无名冒险者',
-                command: name, arg
+                command: name === 'RPG角色卡' ? '我的角色' : name, arg
               });
               if (result !== null) {
                 persistState(logger);
+                const player = rpgPlayers.get(`${groupOpenid}:${userId}`);
+                if (player && ['创建角色', '我的角色', 'RPG角色卡'].includes(name)) {
+                  try {
+                    const avatar = seenGroupMembers.get(groupOpenid)?.get(userId)?.avatarUrl;
+                    const cardPath = await renderRpgCard(player, avatar);
+                    await client.sendImage(target, { localPath: cardPath }, { content: '🪄 你的冒险者角色卡已更新！' });
+                    return;
+                  } catch (imageError) {
+                    logger.warn({ err: imageError }, 'Could not render RPG character card; falling back to text');
+                  }
+                }
                 return reply(target, result);
               }
               return;

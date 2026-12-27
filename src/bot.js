@@ -341,7 +341,7 @@ export function createBot({ client, logger }) {
       }
 
       if (kind === 'group' && groupOpenid) {
-        const guessInput = text.match(/^\\/?猜\\s*(\\d{1,3})$/);
+        const guessInput = text.match(/^\/?猜\s*(\d{1,3})$/);
         if (guessInput) {
           const game = groupGames.get(groupOpenid);
           if (!game) return reply(target, '现在没有进行中的猜数字游戏。发送「/猜数字」就能开始！');
@@ -355,7 +355,7 @@ export function createBot({ client, logger }) {
             groupGames.delete(groupOpenid);
             const points = Math.max(3, 13 - game.attempts);
             const total = addGroupPoints(groupOpenid, userId, points);
-            return reply(target, `🎉 恭喜猜中了！答案就是 ${game.answer}！\\n你用了 ${game.attempts} 次尝试，获得 ${points} 积分，当前积分 ${total}。\\n发送「/排行榜」查看群内排名。`);
+            return reply(target, `🎉 恭喜猜中了！答案就是 ${game.answer}！\n你用了 ${game.attempts} 次尝试，获得 ${points} 积分，当前积分 ${total}。\n发送「/排行榜」查看群内排名。`);
           }
           return reply(target, `${guess < game.answer ? '⬆️ 太小了，再猜大一点！' : '⬇️ 太大了，再猜小一点！'}（已猜 ${game.attempts} 次）`);
         }
@@ -368,7 +368,7 @@ export function createBot({ client, logger }) {
           switch (name.toLowerCase()) {
             case 'help': return reply(target, helpText());
             case '小游戏':
-              return reply(target, '🎮 群聊小游戏\\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\\n/真心话 - 随机抽一条真心话\\n/大冒险 - 随机抽一个小挑战\\n/抽签 选项A、选项B、选项C - 随机帮你选\\n/签到 - 每天领取 5 积分\\n/积分 - 查看自己的积分\\n/排行榜 - 查看本群积分前十\\n\\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
+              return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
             case '猜数字': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '猜数字游戏请在群聊中使用哦。');
               if (groupGames.has(groupOpenid)) return reply(target, '本群已经有一局猜数字正在进行啦！发送「猜 50」参与，或等这一局结束。');
@@ -395,7 +395,7 @@ export function createBot({ client, logger }) {
               if (dailyCheckins.has(checkinKey)) return reply(target, `你今天已经签到过啦！当前积分：${getGroupPoints(groupOpenid, userId)}。`);
               dailyCheckins.set(checkinKey, true);
               const total = addGroupPoints(groupOpenid, userId, 5);
-              return reply(target, `✅ 签到成功！获得 5 积分。\\n当前积分：${total}。明天再来签到吧！`);
+              return reply(target, `✅ 签到成功！获得 5 积分。\n当前积分：${total}。明天再来签到吧！`);
             }
             case '积分': {
               if (kind !== 'group' || !groupOpenid || !userId) return reply(target, '积分请在群聊中查看哦。');
@@ -405,8 +405,8 @@ export function createBot({ client, logger }) {
               if (kind !== 'group' || !groupOpenid) return reply(target, '排行榜请在群聊中查看哦。');
               const ranking = groupLeaderboard(groupOpenid);
               if (!ranking.length) return reply(target, '本群还没有积分记录。先发送「/签到」或参加猜数字游戏吧！');
-              const lines = ranking.map((item, index) => `${index + 1}. ${item.userId === userId ? '你' : '群友'}：${item.points} 分`);
-              return reply(target, `🏆 本群积分排行榜\\n${lines.join('\\n')}\\n\\n注：当前排行榜显示匿名群友标识，后续可完善昵称关联。`);
+              const lines = ranking.map((item, index) => { const name = seenGroupMembers.get(groupOpenid)?.get(item.userId)?.displayName; return `${index + 1}. ${item.userId === userId ? '你' : (name || '群友')}：${item.points} 分`; });
+              return reply(target, `🏆 本群积分排行榜\n${lines.join('\n')}\n\n注：当前排行榜显示匿名群友标识，后续可完善昵称关联。`);
             }
 
             case '碧蓝': return reply(target, azurHelpText());

@@ -190,16 +190,22 @@ export function createBot({ client, logger }) {
     return client.sendText(target, String(text).slice(0, 2000));
   }
 
-  function rememberGroupMember(groupOpenid, userId, displayName) {
-    if (!groupOpenid || !userId) return;
+  function rememberGroupMember(groupOpenid, userId, displayName, avatarUrl) {
+    if (!groupOpenid || !userId) return null;
     let members = seenGroupMembers.get(groupOpenid);
     if (!members) {
       members = new Map();
       seenGroupMembers.set(groupOpenid, members);
     }
+    const id = String(userId);
+    const previous = members.get(id);
     const name = String(displayName || '').trim();
-    members.set(String(userId), {
-      displayName: name || '群友（昵称暂不可见）',
+    const safeAvatar = typeof avatarUrl === 'string' && /^https?:\\/\\//i.test(avatarUrl)
+      ? avatarUrl
+      : undefined;
+    members.set(id, {
+      displayName: name || previous?.displayName || '群友（昵称暂不可见）',
+      avatarUrl: safeAvatar || previous?.avatarUrl,
       seenAt: Date.now()
     });
     // Keep memory bounded for large or very active groups.
@@ -209,6 +215,7 @@ export function createBot({ client, logger }) {
     while (seenGroupMembers.size > 500) {
       seenGroupMembers.delete(seenGroupMembers.keys().next().value);
     }
+    return { memberCount: members.size, added: !previous };
   }
 
   return {
@@ -225,7 +232,11 @@ export function createBot({ client, logger }) {
       // Rebuild the passive reply target from the original event when needed.
       const groupOpenid = message.groupOpenid || raw.group_openid;
       const messageId = message.messageId || raw.id;
-      const userId = message.senderId || raw.author?.member_openid || raw.author?.user_openid;
+      const author = message.author || raw.author || {};
+      const userId = message.senderId || author.id || author.member_openid || raw.author?.member_openid || raw.author?.user_openid;
+      const senderIsBot = message.senderIsBot === true || author.isBot === true || raw.author?.bot === true;
+      const displayName = raw.author?.member_nickname || author.member_nickname || message.senderName || author.name || raw.author?.username;
+      const avatarUrl = author.avatar || raw.author?.avatar;
       const target = message.replyTarget || (
         kind === 'group' && groupOpenid && messageId
           ? { scope: 'group', targetId: groupOpenid, msgId: messageId }
@@ -246,19 +257,28 @@ export function createBot({ client, logger }) {
         .replace(/<@!?[^>]+>\s*/g, '')
         .trim();
 
+      if (!target) {
+        logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
+        return;
+      }
+
+      // Record every received group sender, including image-only/empty-text messages.
+      const memberRecord = kind === 'group' && !senderIsBot
+        ? rememberGroupMember(groupOpenid, userId, displayName, avatarUrl)
+        : null;
+
       logger.info({
         kind,
         rawEventType,
         hasReplyTarget: Boolean(message.replyTarget),
         hasFallbackTarget: Boolean(target),
         hasMessageId: Boolean(messageId),
-        hasText: Boolean(text)
+        hasText: Boolean(text),
+        hasSenderId: Boolean(userId),
+        hasAvatar: Boolean(avatarUrl),
+        groupMemberCount: memberRecord?.memberCount,
+        newGroupMember: memberRecord?.added
       }, 'Inbound QQ message');
-
-      if (!target) {
-        logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
-        return;
-      }
 
       // A group @ with no text is still a valid request; acknowledge it.
       if (!text) {
@@ -266,11 +286,6 @@ export function createBot({ client, logger }) {
           return reply(target, '我在呢！有什么事尽管说～');
         }
         return;
-      }
-
-      // The bot can only include people whose group messages it has actually received.
-      if (kind === 'group' && groupOpenid && userId) {
-        rememberGroupMember(groupOpenid, userId, message.senderName || raw.author?.username);
       }
 
       const now = Date.now();
@@ -304,7 +319,15 @@ export function createBot({ client, logger }) {
             }
           }
         }
-        return reply(target, `💗 今天你的老婆是：${chosen.displayName}！\n（从机器人在本群见过的 ${members.size} 位群友中随机抽选）`);
+        const caption = `💗 今天你的老婆是：${chosen.displayName}！\n（从机器人在本群见过的 ${members.size} 位群友中随机抽选）`;
+        if (chosen.avatarUrl) {
+          try {
+            return await client.sendImage(target, { url: chosen.avatarUrl }, { content: caption });
+          } catch (err) {
+            logger.warn({ err }, 'Could not send selected group member avatar; falling back to text');
+          }
+        }
+        return reply(target, caption);
       }
 
       const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);

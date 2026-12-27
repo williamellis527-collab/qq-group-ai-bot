@@ -30,10 +30,7 @@ export async function loadAzurLaneData({ force = false } = {}) {
         fetchJson(DATA_URLS.ships),
         fetchJson(DATA_URLS.equipments)
       ]);
-      const next = {
-        ships: toRecords(ships),
-        equipments: toRecords(equipments)
-      };
+      const next = { ships: toRecords(ships), equipments: toRecords(equipments) };
       if (!next.ships.length || !next.equipments.length) {
         throw new Error('Game data source returned an empty ship or equipment list');
       }
@@ -212,7 +209,11 @@ export async function buildEquipmentContext(shipNameQuery) {
       .map(({ equipment }) => ({
         name: equipmentName(equipment),
         category: equipment.category,
-        tiers: equipment.tiers,
+        tiers: Object.entries(equipment.tiers || {}).slice(0, 2).map(([tier, info]) => ({
+          tier,
+          rarity: info?.rarity,
+          stats: info?.stats
+        })),
         notes: equipment.misc?.notes,
         wikiUrl: equipment.wikiUrl
       }));

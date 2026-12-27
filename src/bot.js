@@ -169,7 +169,7 @@ export function createBot({ client, logger }) {
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
 
-      if (kind === 'group' && /^\\/?每日老婆$/.test(text)) {
+      if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
         if (!message.mentions?.some(mention => mention.is_you === true)) return;
         if (!message.groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
 
@@ -189,7 +189,7 @@ export function createBot({ client, logger }) {
               }
             }
           }
-          return reply(target, `💗 今天你的老婆是：${chosen.displayName}！\\n（从本群完整成员名单中随机抽选）`);
+          return reply(target, `💗 今天你的老婆是：${chosen.displayName}！\n（从本群完整成员名单中随机抽选）`);
         } catch (err) {
           logger.error({ err, groupOpenid: message.groupOpenid }, 'Daily wife selection failed');
           if (Number(err?.bizCode) === 11253 || /11253/.test(String(err?.message || ''))) {

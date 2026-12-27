@@ -36,7 +36,21 @@ function shouldAutoReplyInGroup(input) {
     topicPatterns.some(pattern => pattern.test(text)) || ordinaryChat;
 }
 const conversations = new Map();
+const groupRecentMessages = new Map();
+const MAX_GROUP_CONTEXT_MESSAGES = 8;
 const MAX_HISTORY_MESSAGES = 12;
+
+function rememberRecentGroupMessage(groupId, userId, displayName, text) {
+  if (!groupId || !text || String(text).startsWith('/')) return;
+  const messages = groupRecentMessages.get(groupId) || [];
+  messages.push({ userId: String(userId || ''), name: String(displayName || '群友'), text: String(text).slice(0, 300), at: Date.now() });
+  groupRecentMessages.set(groupId, messages.filter(item => Date.now() - item.at < 5 * 60 * 1000).slice(-MAX_GROUP_CONTEXT_MESSAGES));
+  while (groupRecentMessages.size > 500) groupRecentMessages.delete(groupRecentMessages.keys().next().value);
+}
+
+function formatRecentGroupContext(groupId) {
+  return (groupRecentMessages.get(groupId) || []).map(item => `${item.name}：${item.text}`).join('\n');
+}
 const MAX_CONVERSATIONS = 500;
 const seenGroupMembers = new Map();
 const groupGames = new Map();
@@ -387,9 +401,9 @@ export function createBot({ client, logger }) {
       );
       // QQ group messages include the literal <@botId> marker in content.
       // Remove mention markers before matching commands, keywords, or AI prompts.
-      const text = String(message.content ?? raw.content ?? '')
-        .replace(/<@!?[^>]+>\s*/g, '')
-        .trim();
+      const originalContent = String(message.content ?? raw.content ?? '');
+      const text = originalContent.replace(/<@!?[^>]+>\s*/g, '').trim();
+      const hasOtherUserMention = kind === 'group' && mentions.some(mention => mention?.is_you !== true);
 
       if (!target) {
         logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
@@ -402,6 +416,7 @@ export function createBot({ client, logger }) {
       const memberRecord = kind === 'group' && !senderIsBot
         ? rememberGroupMember(groupOpenid, userId, displayName, avatarUrl)
         : null;
+      if (kind === 'group' && !senderIsBot) rememberRecentGroupMessage(groupOpenid, userId, displayName, text);
 
       logger.info({
         kind,
@@ -668,6 +683,7 @@ export function createBot({ client, logger }) {
         ? `以下是该用户明确要求保存的长期记忆，只在相关时使用：\n${personalNotes.map(item => item.text).join('\n')}`
         : '';
 
+      let autoReplyGroupKey = null;
       if (kind === 'group') {
         const stickerCategory = [
           { words: ['笑死', '哈哈', '绷不住', '笑哭'], category: '笑' },
@@ -690,34 +706,42 @@ export function createBot({ client, logger }) {
         }
         const match = keywords.find(item => item.words.some(word => text.includes(word)));
         if (match) return reply(target, match.reply);
-        // Explicit @bot messages always get a response; cooldowns only limit
-        // unsolicited group participation.
+        // Explicit @bot messages always get a response. Unmentioned messages
+        // must pass a candidate filter and a semantic addressee check.
         if (!isBotMentioned) {
-          if (process.env.GROUP_AI_REPLY === 'false' || !shouldAutoReplyInGroup(text)) return;
-
-          const groupKey = String(groupOpenid || target.targetId);
+          if (hasOtherUserMention || process.env.GROUP_AI_REPLY === 'false' || !shouldAutoReplyInGroup(text)) return;
+          autoReplyGroupKey = String(groupOpenid || target.targetId);
           const groupCooldownMs = Math.max(30000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 45000));
           const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 120000));
-          const lastGroupReply = groupAutoReplyCooldowns.get(groupKey) || 0;
+          const lastGroupReply = groupAutoReplyCooldowns.get(autoReplyGroupKey) || 0;
           const lastUserReply = userAutoReplyCooldowns.get(key) || 0;
           if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) return;
-          groupAutoReplyCooldowns.set(groupKey, now);
-          userAutoReplyCooldowns.set(key, now);
-
-          while (groupAutoReplyCooldowns.size > 1000) {
-            groupAutoReplyCooldowns.delete(groupAutoReplyCooldowns.keys().next().value);
-          }
-          while (userAutoReplyCooldowns.size > 5000) {
-            userAutoReplyCooldowns.delete(userAutoReplyCooldowns.keys().next().value);
-          }
         }
       }
 
       try {
+        const groupContext = kind === 'group' ? formatRecentGroupContext(groupOpenid) : '';
         const groupSystem = kind === 'group'
-          ? '你是这个 QQ 群里有稳定个性的傲娇型 AI 群友「小助手」：嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应；被夸时可以嘴硬害羞，遇到求助必须认真帮忙。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。群聊普通消息不一定是提问，允许自然接话，不要每次都给建议或讲大道理。'
+          ? [
+              '你是这个 QQ 群里有稳定个性的傲娇型 AI 群友「小助手」：嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻薄、不刷屏、不强行插话。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。',
+              '【最高优先级：判断消息是不是在问你】你不是群里所有消息的默认收件人。先结合最近群聊上下文判断当前发言对象：如果消息明显是在问某个群友、回复某个群友、点名或 @ 了其他人，或者只是群友之间的对话，必须只输出精确标记 __NO_REPLY__，不要解释。',
+              '只有在有充分迹象表明群友是在向你「小助手/机器人/AI」提问、征求你的意见或直接与你互动时才回答。单纯出现问号、「你觉得呢」「怎么办」「有人知道吗」等泛化表达，不足以证明是在问你；如果对象不清楚，保持安静并输出 __NO_REPLY__。',
+              '若问题是面向全群的公开提问而非明确问你，也先保持安静；不要抢答。若群友明确叫你、@你，或上下文清楚地把问题交给你，才正常回答。',
+              '最近群聊上下文（由早到晚）：\n' + (groupContext || '暂无'),
+              '如果判断不应回答，必须只输出 __NO_REPLY__，不得附加标点或其他文字。'
+            ].join('\n\n')
           : '';
         const answer = await askAI(text, history, [groupSystem, memoryContext].filter(Boolean).join('\n\n'));
+        if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
+          logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');
+          return;
+        }
+        if (kind === 'group' && !isBotMentioned && autoReplyGroupKey) {
+          groupAutoReplyCooldowns.set(autoReplyGroupKey, now);
+          userAutoReplyCooldowns.set(key, now);
+          while (groupAutoReplyCooldowns.size > 1000) groupAutoReplyCooldowns.delete(groupAutoReplyCooldowns.keys().next().value);
+          while (userAutoReplyCooldowns.size > 5000) userAutoReplyCooldowns.delete(userAutoReplyCooldowns.keys().next().value);
+        }
         const nextHistory = [
           ...history,
           { role: 'user', content: text.slice(0, 4000) },

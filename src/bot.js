@@ -1,4 +1,5 @@
 import { loadBotState, saveBotState } from './persistent-store.js';
+import { handleRpgCommand, rpgPlayers } from './rpg.js';
 import { randomInt, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
@@ -46,7 +47,7 @@ let stateLoaded = false;
 
 function persistState(logger) {
   return saveBotState({
-    conversations, seenGroupMembers, groupScores, dailyCheckins,
+    conversations, seenGroupMembers, groupScores, dailyCheckins, rpgPlayers,
     groupModerationSettings, userMemories, holidayGreetingsSent
   }, logger);
 }
@@ -62,6 +63,7 @@ function hydrateState(logger) {
   const state = loadBotState(logger);
   hydrateMap(conversations, state.conversations);
   hydrateMap(groupScores, state.groupScores);
+  hydrateMap(rpgPlayers, state.rpgPlayers);
   hydrateMap(dailyCheckins, state.dailyCheckins);
   hydrateMap(groupModerationSettings, state.groupModerationSettings);
   hydrateMap(userMemories, state.userMemories);
@@ -488,7 +490,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG职业|RPG帮助|RPG签到|RPG排行榜)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -591,6 +593,24 @@ export function createBot({ client, logger }) {
               return reply(target, `🏆 本群积分排行榜\n${lines.join('\n')}\n\n注：当前排行榜显示匿名群友标识，后续可完善昵称关联。`);
             }
 
+            case '创建角色':
+            case '我的角色':
+            case 'RPG职业':
+            case 'RPG帮助':
+            case 'RPG签到':
+            case 'RPG排行榜': {
+              if (kind !== 'group' || !groupOpenid || !userId) return reply(target, 'RPG 身份系统请在群聊中使用哦。');
+              const result = handleRpgCommand({
+                groupId: groupOpenid, userId,
+                displayName: seenGroupMembers.get(groupOpenid)?.get(userId)?.displayName || displayName || '无名冒险者',
+                command: name, arg
+              });
+              if (result !== null) {
+                persistState(logger);
+                return reply(target, result);
+              }
+              return;
+            }
             case '表情包':
             case '随机表情包': {
               const sticker = name.toLowerCase() === '随机表情包' || !arg.trim()

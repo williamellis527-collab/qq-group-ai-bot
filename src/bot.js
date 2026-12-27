@@ -471,8 +471,8 @@ export function createBot({ client, logger }) {
               const setting = arg.trim().toLowerCase();
               if (['开启', '开', 'on', '启用'].includes(setting)) groupModerationSettings.set(groupOpenid, true);
               else if (['关闭', '关', 'off', '停用'].includes(setting)) groupModerationSettings.set(groupOpenid, false);
-              persistState(logger);
               else return reply(target, '请使用：/群管开关 开启 或 /群管开关 关闭');
+              persistState(logger);
               return reply(target, `🛡️ 本群温和防刷屏已${isGroupModerationEnabled(groupOpenid) ? '开启' : '关闭'}。`);
             }
             case '猜数字': {

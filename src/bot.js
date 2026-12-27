@@ -28,7 +28,7 @@ function shouldAutoReplyInGroup(input) {
     /(?:哈哈|笑死|离谱|真的假的|太难了|好耶|破防|绷不住|救命|谁懂|这也太|我觉得|我发现|今天|刚刚)/,
     /(?:早上好|中午好|晚上好|晚安|吃了吗|下班了|放假了|周末|困死了|饿了)/
   ];
-  const ordinaryChat = text.length >= 10 && !/https?:\\/\\//i.test(text) && Math.random() < 0.06;
+  const ordinaryChat = text.length >= 10 && !text.includes('://') && Math.random() < 0.06;
   return questionPatterns.some(pattern => pattern.test(text)) ||
     topicPatterns.some(pattern => pattern.test(text)) || ordinaryChat;
 }

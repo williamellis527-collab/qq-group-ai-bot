@@ -1,3 +1,4 @@
+import { loadBotState, saveBotState } from './persistent-store.js';
 import { randomInt } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 

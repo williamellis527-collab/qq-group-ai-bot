@@ -37,10 +37,9 @@ async function askAI(prompt) {
         { role: 'system', content: process.env.AI_SYSTEM_PROMPT || '你是一个友善、简洁、守规矩的 QQ 群聊助手。优先使用中文回答。' },
         { role: 'user', content: prompt.slice(0, 4000) }
       ],
-      temperature: 0.7,
       max_tokens: 700
     }),
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(90000)
   });
   if (!response.ok) throw new Error(`AI provider returned HTTP ${response.status}`);
   const data = await response.json();

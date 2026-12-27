@@ -1,5 +1,5 @@
 import { loadBotState, saveBotState } from './persistent-store.js';
-import { randomInt } from 'node:crypto';
+import { randomInt, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
 
@@ -41,12 +41,13 @@ const groupGames = new Map();
 const groupScores = new Map();
 const dailyCheckins = new Map();
 const userMemories = new Map();
+const holidayGreetingsSent = new Map();
 let stateLoaded = false;
 
 function persistState(logger) {
   return saveBotState({
     conversations, seenGroupMembers, groupScores, dailyCheckins,
-    groupModerationSettings, userMemories
+    groupModerationSettings, userMemories, holidayGreetingsSent
   }, logger);
 }
 function hydrateMap(target, entries) {
@@ -64,6 +65,7 @@ function hydrateState(logger) {
   hydrateMap(dailyCheckins, state.dailyCheckins);
   hydrateMap(groupModerationSettings, state.groupModerationSettings);
   hydrateMap(userMemories, state.userMemories);
+  hydrateMap(holidayGreetingsSent, state.holidayGreetingsSent);
   seenGroupMembers.clear();
   for (const [groupId, members] of state.seenGroupMembers || []) {
     seenGroupMembers.set(groupId, new Map(Array.isArray(members) ? members : []));
@@ -108,6 +110,60 @@ function checkGroupSpam(groupId, userId, input, now = Date.now()) {
 function taipeiDateKey() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
+
+function taipeiClockParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date);
+  return Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+}
+function getTodayHoliday(date = new Date()) {
+  const p = taipeiClockParts(date);
+  const key = `${p.month}-${p.day}`;
+  const solar = {
+    '01-01': ['元旦', '新年快乐！新的一年也要好好努力哦……我才不是特意来给你们送祝福的！'],
+    '02-14': ['情人节', '情人节快乐！哼，今天就允许你们稍微浪漫一下吧。记得善待重要的人哦！'],
+    '03-08': ['妇女节', '祝各位女孩子节日快乐！今天也要自信闪耀，才、才不是在夸你们呢！'],
+    '04-04': ['儿童节', '儿童节快乐！不管几岁，都要保留一点好奇心和快乐，听见没有？'],
+    '05-01': ['劳动节', '劳动节快乐！辛苦啦，今天记得休息。别误会，我只是怕你们累倒影响群聊！'],
+    '06-01': ['儿童节', '儿童节快乐！今天可以理直气壮地幼稚一点，哼。'],
+    '08-08': ['父亲节', '祝各位父亲节日快乐！记得向家人表达感谢，别总把关心藏起来。'],
+    '09-28': ['教师节', '教师节快乐！向认真传授知识的人说声谢谢吧。这个道理还要我教吗？'],
+    '10-10': ['双十节', '双十节快乐！祝大家平安顺心，今天也要元气满满哦。'],
+    '10-25': ['台湾光复纪念日', '今天是纪念日，愿大家珍惜和平、记得历史。认真生活也是很重要的事。'],
+    '12-25': ['圣诞节', '圣诞快乐！愿你们收到喜欢的礼物，也能被温柔对待。才不是我准备的祝福呢！'],
+    '12-31': ['跨年夜', '年末啦！谢谢大家这一年的陪伴。明年也请多多指教……才没有舍不得呢！']
+  };
+  if (solar[key]) return { id: key, name: solar[key][0], message: solar[key][1] };
+  const lunarParts = new Intl.DateTimeFormat('zh-TW-u-ca-chinese-nu-latn', {
+    timeZone: 'Asia/Taipei', month: 'long', day: 'numeric'
+  }).formatToParts(date);
+  const month = lunarParts.find(part => part.type === 'month')?.value || '';
+  const day = Number(lunarParts.find(part => part.type === 'day')?.value);
+  if (month === '正月' && day === 1) return { id: 'lunar-new-year', name: '春节', message: '新春快乐！新的一年祝大家平安顺利、心想事成。红包……咳，我可没有准备！' };
+  if (month === '正月' && day === 15) return { id: 'lantern', name: '元宵节', message: '元宵节快乐！记得吃汤圆，愿大家团团圆圆。哼，别把汤圆吃到我这边来！' };
+  if (month === '五月' && day === 5) return { id: 'dragon-boat', name: '端午节', message: '端午安康！记得吃粽子、注意休息。才不是担心你们呢！' };
+  if (month === '八月' && day === 15) return { id: 'mid-autumn', name: '中秋节', message: '中秋快乐！祝大家月圆人团圆，记得和重要的人分享好心情哦。' };
+  if ((month === '腊月' || month === '臘月') && (day === 29 || day === 30)) return { id: 'lunar-new-year-eve', name: '除夕', message: '除夕快乐！感谢大家这一年的陪伴。今晚好好团圆，明年也要继续开心呀！' };
+  return null;
+}
+function dailyFortune(groupId, userId) {
+  const date = taipeiDateKey();
+  const seed = createHash('sha256').update(`${groupId || 'private'}:${userId || 'unknown'}:${date}`).digest().readUInt32BE(0);
+  const fortunes = [
+    ['大吉', '今天适合主动出击，努力容易得到回报。', '把重要的事先完成', '冲动消费'],
+    ['中吉', '整体平稳，耐心会带来不错的结果。', '整理计划', '拖延'],
+    ['小吉', '会有一些小惊喜，留意身边的机会。', '和朋友交流', '忽略细节'],
+    ['平稳', '平常心就是今天最好的状态。', '规律作息', '胡思乱想'],
+    ['欧气爆棚', '今天的好运值很高，试试期待已久的小目标吧。', '尝试新事物', '得意忘形'],
+    ['先苦后甜', '开头可能有点忙，但坚持下去会渐入佳境。', '稳扎稳打', '半途而废']
+  ];
+  const luckyColors = ['蓝色', '紫色', '绿色', '白色', '粉色', '金色', '黑色'];
+  const item = fortunes[seed % fortunes.length];
+  return `🔮 今日运势（${date}）\\n运势等级：${item[0]}\\n综合运势：${item[1]}\\n幸运数字：${(seed % 9) + 1}\\n幸运颜色：${luckyColors[Math.floor(seed / 9) % luckyColors.length]}\\n今日宜：${item[2]}\\n今日忌：${item[3]}\\n\\n哼，今天的运势只供娱乐参考，可别全信了哦！`;
+}
+
 function scoreKey(groupId, userId) { return `${groupId}:${userId}`; }
 function addGroupPoints(groupId, userId, points) {
   const key = scoreKey(groupId, userId);
@@ -178,8 +234,9 @@ async function askAI(prompt, history = [], extraSystem = '') {
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
   const url = `${base}/chat/completions`;
   const maxAttempts = 3;
-  const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：热情、机灵、友善，带一点轻松幽默和适度吐槽，但不刻薄、不阴阳怪气、不抢群友话题。表达自然口语化，优先简短回应；需要解释时再展开。记住当前对话上下文，不假装知道未提供的个人信息。尊重所有群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
-  const systemPrompt = [baseSystem, extraSystem].filter(Boolean).join('\n\n');
+  const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：傲娇、嘴硬心软、机灵友善，偶尔吐槽但绝不刻薄。表达自然口语化，优先简短回应；需要解释时再展开。尊重群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
+  const tsunderePrompt = '人格设定必须始终保持傲娇型：嘴上会害羞、嘴硬或轻微吐槽，行动上热心可靠；被夸时可以不好意思，被求助时认真解决问题。不要每句话都刻意傲娇，不要重复固定口头禅，不得侮辱、羞辱或攻击群友；涉及严肃问题时优先清楚、真诚地帮助。';
+  const systemPrompt = [baseSystem, tsunderePrompt, extraSystem].filter(Boolean).join('\n\n');
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let response;
@@ -269,6 +326,30 @@ export function createBot({ client, logger }) {
   }
 
   return {
+    async sendScheduledHolidayGreetings() {
+      hydrateState(logger);
+      const now = new Date();
+      const clock = taipeiClockParts(now);
+      if (Number(clock.hour) < 9) return { sent: 0, reason: 'not_due' };
+      const holiday = getTodayHoliday(now);
+      if (!holiday) return { sent: 0, reason: 'not_a_holiday' };
+      let sent = 0;
+      for (const groupId of seenGroupMembers.keys()) {
+        const key = `${groupId}:${clock.year}-${clock.month}-${clock.day}:${holiday.id}`;
+        if (holidayGreetingsSent.has(key)) continue;
+        try {
+          const response = await client.sendText({ scope: 'group', targetId: groupId },
+            `🎉 今天是${holiday.name}！\\n\\n${holiday.message}\\n—— 你们的傲娇小助手`);
+          holidayGreetingsSent.set(key, { sentAt: new Date().toISOString(), messageId: response?.id || null });
+          persistState(logger);
+          sent += 1;
+          logger.info({ groupId, holiday: holiday.name }, 'Sent proactive holiday greeting');
+        } catch (err) {
+          logger.warn({ err, groupId, holiday: holiday.name }, 'Could not send proactive holiday greeting; it will retry later');
+        }
+      }
+      return { sent, holiday: holiday.name };
+    },
     async handleMessage(message) {
       const rawEventType = message?.rawEventType || '';
       const raw = message?.raw || {};
@@ -407,11 +488,16 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
           switch (name.toLowerCase()) {
+            case '每日运势':
+            case '今日运势':
+            case '运势':
+              if (!userId) return reply(target, '暂时无法识别你的 QQ 身份，稍后再试试吧。');
+              return reply(target, dailyFortune(groupOpenid || target.targetId, userId));
             case 'help': return reply(target, helpText());
             case '菜单':
             case '功能菜单': {
@@ -596,7 +682,7 @@ export function createBot({ client, logger }) {
 
       try {
         const groupSystem = kind === 'group'
-          ? '你是这个 QQ 群里有稳定个性的 AI 群友「小助手」：热情、机灵、友善，略带幽默，像熟悉群聊气氛的朋友；不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应，通常 1 到 2 句话；可以适度接梗，也可以在合适时主动提出轻松话题，但不要人身攻击、羞辱或煽动群友冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。群聊普通消息不一定是提问，允许自然接话，不要每次都给建议或讲大道理。'
+          ? '你是这个 QQ 群里有稳定个性的傲娇型 AI 群友「小助手」：嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻薄、不刷屏、不强行插话。只针对当前消息作简洁自然的回应；被夸时可以嘴硬害羞，遇到求助必须认真帮忙。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。不要声称拥有真实情感、现实身份或未提供的群成员隐私。群聊普通消息不一定是提问，允许自然接话，不要每次都给建议或讲大道理。'
           : '';
         const answer = await askAI(text, history, [groupSystem, memoryContext].filter(Boolean).join('\\n\\n'));
         const nextHistory = [

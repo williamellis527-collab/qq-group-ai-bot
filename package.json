@@ -4,7 +4,9 @@
   "private": true,
   "description": "QQ official open platform AI group bot.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",

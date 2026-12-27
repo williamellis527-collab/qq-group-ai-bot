@@ -1,51 +1,52 @@
-# QQ 群 AI 机器人
+# QQ 群 AI 机器人（QQ 官方开放平台）
 
-模块化 QQ 群机器人项目，包含 AI 问答、关键词回复、新人欢迎和娱乐指令。
-
-## 当前接入方式
-
-项目采用 **OneBot v11 适配层**：机器人业务代码与 QQ 协议桥接端分离。需要一个兼容 OneBot v11 的 QQ 连接端，并配置反向 WebSocket 连接到：
-
-`ws://你的服务地址/onebot/v11/ws`
-
-OneBot 连接端的 API 地址填写在 `ONEBOT_API_URL`。反向 WebSocket 和 HTTP API 使用同一个 `ONEBOT_ACCESS_TOKEN`。
-
-> 注意：这不是腾讯官方 QQ 机器人 SDK。部署前必须确认所用 QQ 接入端符合腾讯平台规则及当地适用规定；不要使用来历不明的客户端或绕过平台限制的方式。
+基于腾讯 QQ 开放平台官方 Node.js SDK `@tencent-connect/qqbot-nodejs`，通过官方 Gateway WebSocket 接收事件，并通过官方 OpenAPI 被动回复。
 
 ## 功能
 
-- `/help`：帮助
-- `/ai 问题`：AI 智能问答
-- 群内 @机器人：AI 问答
-- `/roll [最大值]`：掷骰子
-- `/coin`：抛硬币
-- `/8ball 问题`：趣味回答
-- `/ping`：健康检查
-- 新成员入群欢迎
-- 关键词自动回复
-- 管理员欢迎语测试指令 `/welcome [内容]`
+- 官方 QQ 机器人身份与 Gateway 连接
+- 群聊消息关键词自动回复
+- C2C 私聊 AI 问答
+- 群聊 @机器人消息处理（以平台实际推送的事件为准）
+- `/help`、`/ai`、`/roll`、`/coin`、`/8ball`、`/ping`
+- 管理员欢迎语测试指令
+- HTTP 健康检查、Docker 与 Railway 配置
+
+## 平台能力边界
+
+QQ 官方平台对机器人可接收的群消息事件、主动推送和消息回复有权限及频率限制。此项目优先使用收到用户消息后的被动回复，不尝试绕过限制。群聊自动回复仅处理平台实际推送给机器人的事件；如平台只推送 @机器人消息，则不会读取未 @ 机器人的普通群消息。
+
+官方消息文档说明：群聊被动回复需在收到消息后 5 分钟内完成；主动推送能力自 2025-04-21 起调整，不能假设机器人可以任意向群推送消息。新人入群欢迎也取决于官方是否向该应用开放并推送对应成员事件；当前代码不伪装支持普通成员入群事件。
+
+## 开发环境
+
+- Node.js 20+
+- QQ 开放平台创建的机器人
+- AppID、AppSecret
+- 已在开放平台配置并获批所需群聊 / C2C 事件权限
 
 ## 本地运行
 
-1. 安装 Node.js 20 或更高版本。
-2. 复制 `.env.example` 为 `.env` 并填写配置。
-3. `npm install`
-4. `npm start`
-5. 将 OneBot 端配置为反向 WebSocket：`ws://主机:3000/onebot/v11/ws`。
-6. OneBot HTTP API 必须能从本服务访问。
+1. 复制 `.env.example` 为 `.env`。
+2. 填写 `QQ_APP_ID` 与 `QQ_APP_SECRET`。
+3. 配置 `AI_API_KEY`（不配置时娱乐指令与关键词回复仍可运行）。
+4. `npm install`
+5. `npm start`
 
 健康检查：`GET /health`。
 
 ## Railway 部署
 
-将 GitHub 仓库连接到 Railway，使用 Dockerfile 构建。设置环境变量后部署。请注意：Railway 只运行本项目服务；OneBot QQ 接入端需要单独部署在可互相访问的环境中，或改用官方 QQ Bot API 适配器。
+连接 GitHub 仓库，使用 Dockerfile 构建并设置环境变量：
+- `QQ_APP_ID`
+- `QQ_APP_SECRET`
+- `AI_API_KEY`
+- 可选 `AI_BASE_URL`、`AI_MODEL`、`ADMIN_OPENID`
 
-## 必需配置
+请不要把真实 AppSecret 或 AI API Key 提交到 GitHub。若凭证曾经公开，请立即在平台轮换。
 
-- `ONEBOT_API_URL`
-- `ONEBOT_ACCESS_TOKEN`（建议使用高强度随机值）
-- `AI_API_KEY`（启用 AI 功能时）
-- `AI_BASE_URL`、`AI_MODEL`
-- `ADMIN_QQ`（管理员 QQ 号，多个用逗号分隔）
+## 官方资料
 
-不要把真实密钥提交到 GitHub。
+- QQ 开放平台文档：https://bot.q.qq.com/wiki/
+- 腾讯 Node.js SDK：https://github.com/tencent-connect/qqbot-nodejs
+- SDK 使用指南：https://github.com/tencent-connect/qqbot-nodejs/blob/main/USAGE.md

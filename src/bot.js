@@ -49,11 +49,11 @@ function isGroupModerationEnabled(groupId) {
 function checkGroupSpam(groupId, userId, input, now = Date.now()) {
   if (!groupId || !userId) return null;
   const value = String(input || '').trim();
-  if (!value || value.startsWith('/') || /^猜\\s*\\d{1,3}$/.test(value)) return null;
+  if (!value || value.startsWith('/') || /^猜\s*\d{1,3}$/.test(value)) return null;
   const key = scoreKey(groupId, userId);
   const previous = groupMessageActivity.get(key) || [];
   const recent = previous.filter(item => now - item.at <= 10000);
-  const normalized = value.replace(/\\s+/g, ' ').slice(0, 160);
+  const normalized = value.replace(/\s+/g, ' ').slice(0, 160);
   recent.push({ at: now, text: normalized });
   groupMessageActivity.set(key, recent);
   while (groupMessageActivity.size > 10000) groupMessageActivity.delete(groupMessageActivity.keys().next().value);
@@ -411,10 +411,10 @@ export function createBot({ client, logger }) {
             case '小游戏':
               return reply(target, '🎮 群聊小游戏\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\n/真心话 - 随机抽一条真心话\n/大冒险 - 随机抽一个小挑战\n/抽签 选项A、选项B、选项C - 随机帮你选\n/签到 - 每天领取 5 积分\n/积分 - 查看自己的积分\n/排行榜 - 查看本群积分前十\n\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
             case '群规':
-              return reply(target, '📌 群聊交流提示\\n1. 友善交流，尊重其他群友。\\n2. 请勿刷屏、重复发送广告或恶意骚扰。\\n3. 不发布诈骗、钓鱼链接或违法违规内容。\\n4. 发生争执时先冷静沟通，必要时联系群管理员。\\n\\n机器人目前只进行温和防刷屏提醒，不会自动禁言、踢人或删除消息。');
+              return reply(target, '📌 群聊交流提示\n1. 友善交流，尊重其他群友。\n2. 请勿刷屏、重复发送广告或恶意骚扰。\n3. 不发布诈骗、钓鱼链接或违法违规内容。\n4. 发生争执时先冷静沟通，必要时联系群管理员。\n\n机器人目前只进行温和防刷屏提醒，不会自动禁言、踢人或删除消息。');
             case '群管状态': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '群管功能请在群聊中使用。');
-              return reply(target, `🛡️ 本群温和防刷屏：${isGroupModerationEnabled(groupOpenid) ? '已开启' : '已关闭'}\\n检测范围：短时间重复刷同一句、短时间连续发送过多消息。\\n处理方式：提醒当事人，不自动禁言、踢人或删除消息。`);
+              return reply(target, `🛡️ 本群温和防刷屏：${isGroupModerationEnabled(groupOpenid) ? '已开启' : '已关闭'}\n检测范围：短时间重复刷同一句、短时间连续发送过多消息。\n处理方式：提醒当事人，不自动禁言、踢人或删除消息。`);
             }
             case '群管开关': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '群管设置请在群聊中使用。');

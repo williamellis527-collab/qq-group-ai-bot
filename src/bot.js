@@ -170,7 +170,7 @@ export function createBot({ client, logger }) {
       cooldowns.set(key, now);
 
       if (kind === 'group' && /^\/?每日老婆$/.test(text)) {
-        if (!message.mentions?.some(mention => mention.is_you === true)) return;
+        if (message.rawEventType !== 'GROUP_AT_MESSAGE_CREATE' && !message.mentions?.some(mention => mention.is_you === true)) return;
         if (!message.groupOpenid) return reply(target, '无法识别当前群，请稍后重试。');
 
         try {

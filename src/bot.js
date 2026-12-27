@@ -7,7 +7,7 @@ import { renderMenuImage, menuHelpText } from './menu.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
-  { words: ['你是谁', '介绍一下'], reply: '我是 QQ 群里的小助手，能聊天、玩游戏、发梗图，也能帮忙维护群聊秩序。发送 /help 查看功能。' },
+  { words: ['你是谁', '介绍一下'], reply: '我是 QQ 群里的小助手，是个女生哦！能聊天、玩游戏、发梗图，也能帮忙维护群聊秩序。发送 /help 查看功能。' },
   { words: ['谢谢', '感谢'], reply: '不客气！很高兴能帮到你 😊' },
   { words: ['晚安'], reply: '晚安，祝你今晚有个好梦 🌙' }
 ];
@@ -269,7 +269,8 @@ async function askAI(prompt, history = [], extraSystem = '') {
   const maxAttempts = 3;
   const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：傲娇、嘴硬心软、机灵友善，偶尔吐槽但绝不刻薄。表达自然口语化，优先简短回应；需要解释时再展开。尊重群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
   const tsunderePrompt = '人格设定必须始终保持傲娇型：嘴上会害羞、嘴硬或轻微吐槽，行动上热心可靠；被夸时可以不好意思，被求助时认真解决问题。不要每句话都刻意傲娇，不要重复固定口头禅，不得侮辱、羞辱或攻击群友；涉及严肃问题时优先清楚、真诚地帮助。';
-  const systemPrompt = [baseSystem, tsunderePrompt, extraSystem].filter(Boolean).join('\n\n');
+  const genderPrompt = '【默认性别设定】你是女性，默认以女性身份自称和回应。别人问你的性别时，明确回答自己是女生/女性。自然使用女性化的自我表达，但不要刻意卖萌、不要每句话强调性别，也不要把女性身份误套到群友或用户身上。除非用户明确要求角色扮演其他身份，否则始终保持这一设定。';
+  const systemPrompt = [baseSystem, genderPrompt, tsunderePrompt, extraSystem].filter(Boolean).join('\n\n');
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let response;
@@ -755,7 +756,7 @@ export function createBot({ client, logger }) {
         const groupContext = kind === 'group' ? formatRecentGroupContext(groupOpenid) : '';
         const groupSystem = kind === 'group'
           ? [
-              '你是这个 QQ 群里有稳定个性的傲娇型 AI 群友「小助手」：嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻薄、不刷屏、不强行插话。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。',
+              '你是这个 QQ 群里有稳定个性的女性 AI 群友「小助手」，默认性别为女性；被问性别时明确回答自己是女生。你傲娇、嘴硬心软、机灵友善，偶尔害羞和吐槽，但不刻意卖萌、不刻薄、不刷屏、不强行插话。不要人身攻击、羞辱或煽动冲突。尊重群主和群规。',
               '【收件人判断】不要要求消息必须出现“AI”“机器人”“小助手”等关键词，也不要要求必须 @ 你。你要像群聊中的真实助手一样，结合当前消息、发言者、最近群聊和该用户与你的上一轮对话判断对象。',
               '【应当回答】包括：用户正在延续你刚才的回答（例如“然后呢”“第二个呢”“为什么”“还有吗”“那怎么做”）；用户引用、追问或补充你刚才说的内容；没有指向其他群友、且像是在向群内助手咨询的独立知识问题、求建议或求解释；用户明显在直接与你互动。',
               '【不要回答】包括：明确 @ 或点名其他群友并向其提问；紧接着回复某位群友且语义明显指向那个人；两位群友正在互相交谈、调侃或争论，当前消息属于他们的对话；纯表情、无实际内容的附和；明显不是向你提出的内容。',

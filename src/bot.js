@@ -14,12 +14,12 @@ function isAdmin(userId) {
 function helpText() {
   return [
     '🤖 QQ 官方机器人功能',
-    '/help - 查看帮助',
+    '/help 或 help - 查看帮助',
     '/ai 你的问题 - AI 智能问答',
     '/roll [最大值] - 掷骰子',
     '/coin - 抛硬币',
     '/8ball 问题 - 趣味回答',
-    '/ping - 检查机器人状态',
+    '/ping 或 ping - 检查机器人状态',
     '在群里 @机器人也可以提问。'
   ].join('\n');
 }
@@ -105,7 +105,7 @@ export function createBot({ client, logger }) {
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
 
-      const command = text.match(/^\/(\w+)(?:\s+([\s\S]*))?$/);
+      const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {

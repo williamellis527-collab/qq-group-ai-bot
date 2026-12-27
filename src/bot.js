@@ -222,7 +222,7 @@ export function createBot({ client, logger }) {
 
       // Some QQ group-at payloads can arrive with sparse normalized fields.
       // Rebuild the passive reply target from the original event when needed.
-      const groupOpenid = groupOpenid || raw.group_openid;
+      const groupOpenid = message.groupOpenid || raw.group_openid;
       const messageId = message.messageId || raw.id;
       const userId = message.senderId || raw.author?.member_openid || raw.author?.user_openid;
       const target = message.replyTarget || (

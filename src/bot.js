@@ -35,6 +35,26 @@ const conversations = new Map();
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_CONVERSATIONS = 500;
 const seenGroupMembers = new Map();
+const groupGames = new Map();
+const groupScores = new Map();
+const dailyCheckins = new Map();
+
+function taipeiDateKey() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+function scoreKey(groupId, userId) { return `${groupId}:${userId}`; }
+function addGroupPoints(groupId, userId, points) {
+  const key = scoreKey(groupId, userId);
+  const current = groupScores.get(key) || { groupId, userId, points: 0 };
+  current.points += points;
+  groupScores.set(key, current);
+  return current.points;
+}
+function getGroupPoints(groupId, userId) { return groupScores.get(scoreKey(groupId, userId))?.points || 0; }
+function groupLeaderboard(groupId) {
+  return [...groupScores.values()].filter(item => item.groupId === groupId).sort((a, b) => b.points - a.points).slice(0, 10);
+}
+
 
 function isAdmin(userId) {
   return (process.env.ADMIN_OPENID || '').split(',').map(x => x.trim()).filter(Boolean).includes(String(userId));
@@ -52,6 +72,11 @@ function helpText() {
     '/roll [最大值] - 掷骰子',
     '/coin - 抛硬币',
     '/8ball 问题 - 趣味回答',
+    '/小游戏 - 查看群聊小游戏',
+    '/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案',
+    '/真心话、/大冒险 - 随机抽取互动题目',
+    '/抽签 选项A、选项B - 随机选择一个选项',
+    '/签到、/积分、/排行榜 - 群聊积分系统',
     '/表情包 [关键词] - 发送匹配的图片表情包',
     '/随机表情包 - 随机发送一张图片表情包',
     '每日老婆 / 今日老婆 - 在群里直接发送即可随机抽选（无需 @机器人）',
@@ -315,12 +340,75 @@ export function createBot({ client, logger }) {
         return reply(target, caption);
       }
 
-      const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
+      if (kind === 'group' && groupOpenid) {
+        const guessInput = text.match(/^\\/?猜\\s*(\\d{1,3})$/);
+        if (guessInput) {
+          const game = groupGames.get(groupOpenid);
+          if (!game) return reply(target, '现在没有进行中的猜数字游戏。发送「/猜数字」就能开始！');
+          if (Date.now() - game.startedAt > 10 * 60 * 1000) {
+            groupGames.delete(groupOpenid);
+            return reply(target, '⏰ 这局猜数字已经超时啦，发送「/猜数字」可以重新开始。');
+          }
+          const guess = Number(guessInput[1]);
+          game.attempts += 1;
+          if (guess === game.answer) {
+            groupGames.delete(groupOpenid);
+            const points = Math.max(3, 13 - game.attempts);
+            const total = addGroupPoints(groupOpenid, userId, points);
+            return reply(target, `🎉 恭喜猜中了！答案就是 ${game.answer}！\\n你用了 ${game.attempts} 次尝试，获得 ${points} 积分，当前积分 ${total}。\\n发送「/排行榜」查看群内排名。`);
+          }
+          return reply(target, `${guess < game.answer ? '⬆️ 太小了，再猜大一点！' : '⬇️ 太大了，再猜小一点！'}（已猜 ${game.attempts} 次）`);
+        }
+      }
+
+      const command = text.match(/^\/?(help|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|ai|welcome|舰船|装备|配队|配装|碧蓝|表情包|随机表情包)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
           switch (name.toLowerCase()) {
             case 'help': return reply(target, helpText());
+            case '小游戏':
+              return reply(target, '🎮 群聊小游戏\\n/猜数字 - 开始 1–100 猜数字；发送「猜 50」提交答案\\n/真心话 - 随机抽一条真心话\\n/大冒险 - 随机抽一个小挑战\\n/抽签 选项A、选项B、选项C - 随机帮你选\\n/签到 - 每天领取 5 积分\\n/积分 - 查看自己的积分\\n/排行榜 - 查看本群积分前十\\n\\n提示：积分和游戏进度目前保存在机器人运行内存中，重启或重新部署后会重置。');
+            case '猜数字': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '猜数字游戏请在群聊中使用哦。');
+              if (groupGames.has(groupOpenid)) return reply(target, '本群已经有一局猜数字正在进行啦！发送「猜 50」参与，或等这一局结束。');
+              const answer = randomInt(1, 101);
+              groupGames.set(groupOpenid, { answer, attempts: 0, startedAt: Date.now(), starterId: userId });
+              return reply(target, '🎯 猜数字游戏开始！我想了一个 1 到 100 之间的整数。群友都可以参与，发送「猜 50」来猜！先猜中的人获得积分。10 分钟内有效。');
+            }
+            case '真心话': {
+              const prompts = ['最近一次心动是什么时候？', '你最想实现的一个愿望是什么？', '群里谁最有趣？为什么？', '最近做过最勇敢的事是什么？', '有没有一件一直想说却没说的事？', '你最难忘的一次旅行是什么？', '如果能获得一项超能力，你选什么？', '最近最开心的一件事是什么？'];
+              return reply(target, `💬 真心话：${prompts[randomInt(prompts.length)]}`);
+            }
+            case '大冒险': {
+              const prompts = ['用三个表情描述你现在的心情。', '夸夸群里最近发言的一位群友。', '把你的昵称改成一个可爱的名字，保持 10 分钟。', '发送一张你最近喜欢的图片。', '用一句话介绍自己，不能超过 15 个字。', '给群里分享一首最近常听的歌。', '用诗意的方式说一句“我饿了”。', '发一个你最常用的表情包。'];
+              return reply(target, `🎲 大冒险：${prompts[randomInt(prompts.length)]}`);
+            }
+            case '抽签': {
+              const options = arg.split(/[，,、|]/).map(value => value.trim()).filter(Boolean).slice(0, 20);
+              if (options.length < 2) return reply(target, '请至少提供两个选项，例如：/抽签 奶茶、咖啡、果汁');
+              return reply(target, `🎲 抽签结果：${options[randomInt(options.length)]}`);
+            }
+            case '签到': {
+              if (kind !== 'group' || !groupOpenid || !userId) return reply(target, '签到请在群聊中使用哦。');
+              const checkinKey = `${scoreKey(groupOpenid, userId)}:${taipeiDateKey()}`;
+              if (dailyCheckins.has(checkinKey)) return reply(target, `你今天已经签到过啦！当前积分：${getGroupPoints(groupOpenid, userId)}。`);
+              dailyCheckins.set(checkinKey, true);
+              const total = addGroupPoints(groupOpenid, userId, 5);
+              return reply(target, `✅ 签到成功！获得 5 积分。\\n当前积分：${total}。明天再来签到吧！`);
+            }
+            case '积分': {
+              if (kind !== 'group' || !groupOpenid || !userId) return reply(target, '积分请在群聊中查看哦。');
+              return reply(target, `⭐ 你的群内积分：${getGroupPoints(groupOpenid, userId)}`);
+            }
+            case '排行榜': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '排行榜请在群聊中查看哦。');
+              const ranking = groupLeaderboard(groupOpenid);
+              if (!ranking.length) return reply(target, '本群还没有积分记录。先发送「/签到」或参加猜数字游戏吧！');
+              const lines = ranking.map((item, index) => `${index + 1}. ${item.userId === userId ? '你' : '群友'}：${item.points} 分`);
+              return reply(target, `🏆 本群积分排行榜\\n${lines.join('\\n')}\\n\\n注：当前排行榜显示匿名群友标识，后续可完善昵称关联。`);
+            }
+
             case '碧蓝': return reply(target, azurHelpText());
             case '表情包':
             case '随机表情包': {

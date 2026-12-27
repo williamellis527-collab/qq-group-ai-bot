@@ -8,6 +8,27 @@ const keywords = [
   { words: ['晚安'], reply: '晚安，祝你今晚有个好梦 🌙' }
 ];
 const cooldowns = new Map();
+const groupAutoReplyCooldowns = new Map();
+const userAutoReplyCooldowns = new Map();
+
+function shouldAutoReplyInGroup(input) {
+  const text = String(input || '').trim();
+  if (text.length < 4 || /^\\/?[a-z0-9_-]+(?:\\s|$)/i.test(text)) return false;
+  if (/^(?:哈哈+|呵呵+|嗯+|哦+|啊+|[😂🤣😭🥲❤️👍👌]+)$/.test(text)) return false;
+
+  const questionPatterns = [
+    /[？?]/,
+    /(?:怎么|如何|为什么|为啥|咋办|怎么办|能不能|可不可以|有没有|是不是|谁知道|求推荐|求助|请问|帮我|分析一下|推荐一下)/,
+    /(?:吗|呢|嘛)[。！!]?$/
+  ];
+  const topicPatterns = [
+    /(?:碧蓝航线|碧蓝|舰船|舰娘|配队|配装|装备|科研|大世界|活动关卡|主线|META|演习)/i,
+    /(?:游戏|攻略|阵容|抽卡|建造|打捞|毕业|强度|萌新|新手)/,
+    /(?:哈哈|笑死|离谱|真的假的|太难了|好耶|破防|绷不住)/ 
+  ];
+  return questionPatterns.some(pattern => pattern.test(text)) ||
+    topicPatterns.some(pattern => pattern.test(text));
+}
 const conversations = new Map();
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_CONVERSATIONS = 500;
@@ -318,11 +339,30 @@ export function createBot({ client, logger }) {
       if (kind === 'group' && process.env.GROUP_AI_REPLY !== 'true') {
         const match = keywords.find(item => item.words.some(word => text.includes(word)));
         if (match) return reply(target, match.reply);
-        return;
+        if (!shouldAutoReplyInGroup(text)) return;
+
+        const groupKey = String(message.groupOpenid || target.targetId);
+        const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
+        const userCooldownMs = Math.max(groupCooldownMs, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 90000));
+        const lastGroupReply = groupAutoReplyCooldowns.get(groupKey) || 0;
+        const lastUserReply = userAutoReplyCooldowns.get(key) || 0;
+        if (now - lastGroupReply < groupCooldownMs || now - lastUserReply < userCooldownMs) return;
+        groupAutoReplyCooldowns.set(groupKey, now);
+        userAutoReplyCooldowns.set(key, now);
+
+        while (groupAutoReplyCooldowns.size > 1000) {
+          groupAutoReplyCooldowns.delete(groupAutoReplyCooldowns.keys().next().value);
+        }
+        while (userAutoReplyCooldowns.size > 5000) {
+          userAutoReplyCooldowns.delete(userAutoReplyCooldowns.keys().next().value);
+        }
       }
 
       try {
-        const answer = await askAI(text, history);
+        const groupSystem = kind === 'group'
+          ? '你正在 QQ 群里自然地参与聊天。只针对当前消息作简洁、有帮助、友善的回应，通常控制在 1 到 4 句话；不要自称被 @，不要重复用户原话，不要把普通闲聊变成长篇科普。涉及碧蓝航线时，优先结合你掌握的游戏知识；不确定的版本、活动或数值要明确说明不确定，不要编造。'
+          : '';
+        const answer = await askAI(text, history, groupSystem);
         const nextHistory = [
           ...history,
           { role: 'user', content: text.slice(0, 4000) },

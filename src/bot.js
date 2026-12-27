@@ -336,7 +336,7 @@ export function createBot({ client, logger }) {
       const conversationId = `${kind}:${target.targetId}:${userId}`;
       const history = conversations.get(conversationId) || [];
 
-      if (kind === 'group' && process.env.GROUP_AI_REPLY !== 'true') {
+      if (kind === 'group') {
         const match = keywords.find(item => item.words.some(word => text.includes(word)));
         if (match) return reply(target, match.reply);
         if (!shouldAutoReplyInGroup(text)) return;

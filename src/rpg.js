@@ -3,13 +3,59 @@ import { randomInt } from 'node:crypto';
 export const rpgPlayers = new Map();
 
 const CLASSES = {
-  '剑士': { emoji: '⚔️', stats: { 力量: 12, 智力: 5, 体质: 10, 敏捷: 7, 幸运: 6 }, growth: ['力量', '体质'] , desc: '攻守均衡，擅长近战。' },
+  '剑士': { emoji: '⚔️', stats: { 力量: 12, 智力: 5, 体质: 10, 敏捷: 7, 幸运: 6 }, growth: ['力量', '体质'], desc: '攻守均衡，擅长近战。' },
   '魔法师': { emoji: '🔮', stats: { 力量: 4, 智力: 14, 体质: 6, 敏捷: 7, 幸运: 9 }, growth: ['智力', '幸运'], desc: '高智力，擅长魔法与爆发。' },
   '弓箭手': { emoji: '🏹', stats: { 力量: 9, 智力: 7, 体质: 7, 敏捷: 13, 幸运: 8 }, growth: ['敏捷', '力量'], desc: '敏捷灵活，擅长远程攻击。' },
   '牧师': { emoji: '✨', stats: { 力量: 5, 智力: 12, 体质: 11, 敏捷: 6, 幸运: 10 }, growth: ['智力', '体质'], desc: '治疗与辅助能力出色。' },
   '刺客': { emoji: '🗡️', stats: { 力量: 10, 智力: 6, 体质: 6, 敏捷: 14, 幸运: 8 }, growth: ['敏捷', '幸运'], desc: '速度极快，擅长暴击。' },
   '圣骑士': { emoji: '🛡️', stats: { 力量: 9, 智力: 8, 体质: 14, 敏捷: 5, 幸运: 8 }, growth: ['体质', '力量'], desc: '防御坚韧，是可靠的守护者。' }
 };
+
+const CLASS_SKILLS = {
+  '剑士': [
+    { name: '破军斩', unlock: 1, type: '主动', desc: '挥剑猛攻，对单体敌人造成强力伤害。' },
+    { name: '铁壁架势', unlock: 5, type: '被动', desc: '稳固架势，受到的伤害降低。' },
+    { name: '旋风连斩', unlock: 10, type: '主动', desc: '连续斩击，对多个目标造成伤害。' },
+    { name: '勇者意志', unlock: 20, type: '终极', desc: '短时间提升攻击与防御，逆转战局。' }
+  ],
+  '魔法师': [
+    { name: '火球术', unlock: 1, type: '主动', desc: '凝聚火元素，对单体敌人造成魔法伤害。' },
+    { name: '魔力护盾', unlock: 5, type: '防御', desc: '生成魔法护盾，抵挡部分伤害。' },
+    { name: '冰霜新星', unlock: 10, type: '主动', desc: '释放寒冰冲击，对范围敌人造成伤害并减速。' },
+    { name: '星陨术', unlock: 20, type: '终极', desc: '召唤星辰坠落，对全体敌人造成高额魔法伤害。' }
+  ],
+  '弓箭手': [
+    { name: '精准射击', unlock: 1, type: '主动', desc: '瞄准弱点，造成稳定的远程伤害。' },
+    { name: '迅捷步伐', unlock: 5, type: '被动', desc: '提升闪避能力，更容易避开攻击。' },
+    { name: '箭雨', unlock: 10, type: '主动', desc: '向空中齐射，对多个敌人造成伤害。' },
+    { name: '猎风连矢', unlock: 20, type: '终极', desc: '射出追风连矢，连续打击敌方要害。' }
+  ],
+  '牧师': [
+    { name: '治愈术', unlock: 1, type: '主动', desc: '凝聚圣光，为自己或队友恢复生命。' },
+    { name: '圣光庇护', unlock: 5, type: '防御', desc: '施加祝福护盾，吸收部分伤害。' },
+    { name: '净化之光', unlock: 10, type: '主动', desc: '净化负面状态，并为队友提供恢复。' },
+    { name: '天使降临', unlock: 20, type: '终极', desc: '召唤神圣之力，大幅治疗并守护全队。' }
+  ],
+  '刺客': [
+    { name: '影袭', unlock: 1, type: '主动', desc: '瞬身突袭，攻击敌人的要害。' },
+    { name: '致命直觉', unlock: 5, type: '被动', desc: '提高暴击概率，寻找敌人破绽。' },
+    { name: '烟幕步', unlock: 10, type: '防御', desc: '化入烟影，短暂提升闪避能力。' },
+    { name: '暗影处决', unlock: 20, type: '终极', desc: '从暗影中发动致命一击，对残血目标更有效。' }
+  ],
+  '圣骑士': [
+    { name: '圣盾猛击', unlock: 1, type: '主动', desc: '以圣盾重击敌人，并稳固自身防御。' },
+    { name: '守护誓约', unlock: 5, type: '被动', desc: '提升生命与防御，成为队伍坚盾。' },
+    { name: '圣光壁垒', unlock: 10, type: '防御', desc: '展开神圣屏障，保护自己与队友。' },
+    { name: '裁决之光', unlock: 20, type: '终极', desc: '释放神圣裁决，对敌人造成伤害并守护队友。' }
+  ]
+};
+
+export function getClassSkills(className, level = 1) {
+  return (CLASS_SKILLS[className] || []).map(skill => ({
+    ...skill,
+    unlocked: level >= skill.unlock
+  }));
+}
 
 function playerKey(groupId, userId) { return `${groupId}:${userId}`; }
 function xpNeeded(level) { return 100 + (level - 1) * 50; }
@@ -39,6 +85,8 @@ function gainXp(player, amount) {
 }
 function profileText(player) {
   const classInfo = CLASSES[player.className];
+  const skills = getClassSkills(player.className, player.level)
+    .map(skill => `${skill.unlocked ? '🟢' : '🔒'} Lv.${skill.unlock} ${skill.name}（${skill.type}）${skill.unlocked ? '' : '｜尚未解锁'}`).join('\n');
   return `🧙 ${player.displayName} 的冒险者档案
 ${classInfo.emoji} 职业：${player.className}　Lv.${player.level}
 🏅 称号：${player.title}
@@ -49,6 +97,9 @@ ${classInfo.emoji} 职业：${player.className}　Lv.${player.level}
 ⚔️ 力量：${player.stats.力量}　🔮 智力：${player.stats.智力}
 ❤️ 体质：${player.stats.体质}　💨 敏捷：${player.stats.敏捷}
 🍀 幸运：${player.stats.幸运}
+
+✨ 职业技能
+${skills}
 
 📅 创建日期：${player.createdAt.slice(0, 10)}
 哼，继续努力升级吧！别、别让我失望了哦。`;
@@ -63,18 +114,21 @@ export function handleRpgCommand({ groupId, userId, displayName, command, arg = 
   if (command === 'RPG帮助') {
     return `🌸 群友 RPG 身份系统
 /创建角色 职业 —— 创建冒险者（六选一）
-/RPG职业 —— 查看职业介绍
-/我的角色 —— 查看等级、经验、属性和称号
+/RPG职业 —— 查看职业和技能介绍
+/我的角色 —— 查看角色属性、技能和角色卡
+/RPG角色卡 —— 重新生成角色卡
 /RPG签到 —— 每日领取 RPG 经验与金币
 /RPG排行榜 —— 查看本群冒险者排名
 
-世界按群独立，每位群友在不同群有独立角色。普通积分与 RPG 金币分开计算。`;
+技能按等级逐步解锁：Lv.1、Lv.5、Lv.10、Lv.20。世界按群独立，普通积分与 RPG 金币分开计算。`;
   }
   if (command === 'RPG职业') {
     return `🌟 可选职业（创建后暂不可更换）
-${Object.entries(CLASSES).map(([name, info]) => `${info.emoji} ${name}：${info.desc}`).join('\n')}
-
-使用「/创建角色 职业名」创建，例如：/创建角色 剑士`;
+${Object.entries(CLASSES).map(([name, info]) => {
+      const skills = getClassSkills(name).map(skill => `${skill.name}（Lv.${skill.unlock}）`).join('、');
+      return `${info.emoji} ${name}：${info.desc}\n　技能：${skills}`;
+    }).join('\n')}
+\n使用「/创建角色 职业名」创建，例如：/创建角色 剑士`;
   }
   if (command === '创建角色') {
     if (player) return `你已经创建过角色啦！\n${profileText(player)}`;

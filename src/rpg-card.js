@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { getClassSkills } from './rpg.js';
 
 const PALETTES = {
   '剑士': ['#F06A72', '#FFB36A', '#7D263F'],
@@ -42,6 +43,13 @@ export async function renderRpgCard(player, avatarUrl) {
   const title = escapeXml(player.title || '初出茅庐');
   const gold = Number(player.gold) || 0;
   const level = Number(player.level) || 1;
+  const skills = getClassSkills(player.className, level);
+  const skillRows = skills.map((skill, index) => {
+    const y = 1320 + index * 66;
+    const stateColor = skill.unlocked ? accent : '#69738B';
+    const stateText = skill.unlocked ? `已解锁 · ${skill.type}` : `Lv.${skill.unlock} 解锁 · 未解锁`;
+    return `<circle cx="145" cy="${y-8}" r="20" fill="${stateColor}" opacity=".22" stroke="${stateColor}" stroke-width="2"/><text x="145" y="${y}" text-anchor="middle" class="body" font-size="18">${index+1}</text><text x="190" y="${y-4}" class="body" font-size="25">${escapeXml(skill.name)}</text><text x="930" y="${y-4}" text-anchor="end" fill="${stateColor}" font-size="19">${escapeXml(stateText)}</text><text x="190" y="${y+25}" class="muted" font-size="18">${escapeXml(skill.desc)}</text>`;
+  }).join('');
   const stats = [
     ['STR', '力量', player.stats?.力量 || 0, '#FF8A82'],
     ['INT', '智力', player.stats?.智力 || 0, '#8D9DFF'],
@@ -61,7 +69,7 @@ export async function renderRpgCard(player, avatarUrl) {
   const avatarMarkup = avatar
     ? `<image href="data:image/png;base64,${avatar}" x="100" y="250" width="220" height="220" clip-path="url(#avatarClip)"/>`
     : `<circle cx="210" cy="360" r="110" fill="#263452"/><text x="210" y="380" text-anchor="middle" font-size="92" font-weight="800" fill="${glow}">${escapeXml((player.className || 'R').slice(0,1))}</text>`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="1350" viewBox="0 0 1080 1350">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="1650" viewBox="0 0 1080 1650">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11182B"/><stop offset=".55" stop-color="#1B2340"/><stop offset="1" stop-color="#101729"/></linearGradient>
     <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${deep}"/><stop offset="1" stop-color="${accent}"/></linearGradient>
@@ -91,9 +99,12 @@ export async function renderRpgCard(player, avatarUrl) {
   <rect x="82" y="824" width="916" height="402" rx="28" fill="#202B47" stroke="#354363" stroke-width="2"/>
   <text x="120" y="878" class="body" font-size="30" font-weight="700">角色属性  /  STATUS</text>
   ${statRows}
-  <path d="M120 1228 H955" stroke="#394866" stroke-width="2"/>
-  <text x="120" y="1275" class="small" font-size="24">GOLD  ${gold} G</text>
-  <text x="955" y="1275" class="muted" font-size="19" text-anchor="end">QQ GROUP RPG  ·  YOUR ADVENTURE BEGINS</text>
+  <rect x="82" y="1250" width="916" height="330" rx="28" fill="#202B47" stroke="#354363" stroke-width="2"/>
+  <text x="120" y="1305" class="body" font-size="30" font-weight="700">职业技能  /  CLASS SKILLS</text>
+  ${skillRows}
+  <path d="M120 1600 H955" stroke="#394866" stroke-width="2"/>
+  <text x="120" y="1630" class="small" font-size="24">GOLD  ${gold} G</text>
+  <text x="955" y="1630" class="muted" font-size="19" text-anchor="end">QQ GROUP RPG  ·  YOUR ADVENTURE BEGINS</text>
   </svg>`;
   const hash = createHash('sha256').update(JSON.stringify(player)).update(avatar).digest('hex').slice(0, 16);
   const outputPath = path.join(os.tmpdir(), `qq-rpg-card-${hash}.png`);

@@ -42,7 +42,7 @@ export const MENU_SECTIONS = [
 function xml(value) {
   return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
 }
-function wrapText(input, maxChars = 47) {
+function wrapText(input, maxChars = 40) {
   const chars = Array.from(String(input));
   const lines = [];
   while (chars.length) lines.push(chars.splice(0, maxChars).join(''));
@@ -89,5 +89,5 @@ export async function renderMenuImage() {
   return outputPath;
 }
 export function menuHelpText() {
-  return MENU_SECTIONS.map(section => `【${section.title}】\\n${section.items.map(([trigger, description]) => `${trigger}：${description}`).join('\\n')}`).join('\\n\\n');
+  return MENU_SECTIONS.map(section => `【${section.title}】\n${section.items.map(([trigger, description]) => `${trigger}：${description}`).join('\n')}`).join('\n\n');
 }

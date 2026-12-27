@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { describeEquipment, describeShip, buildFleetContext } from './azur-lane.js';
+import { describeEquipment, describeShip, buildFleetContext, buildEquipmentContext } from './azur-lane.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -23,6 +23,7 @@ function helpText() {
     '/舰船 舰船名 - 查询舰船属性、技能和装备槽位',
     '/装备 装备名 - 查询装备资料',
     '/配队 用途 | 舰船1、舰船2、舰船3... - 根据你的舰船库存分析配队',
+    '/配装 舰船名 | 用途 - 根据舰船装备槽位和装备资料分析配装',
     '/碧蓝 - 查看碧蓝航线功能',
     '/roll [最大值] - 掷骰子',
     '/coin - 抛硬币',
@@ -37,11 +38,14 @@ function azurHelpText() {
     '/舰船 舰船名 - 查询舰船技能、属性、装备槽位',
     '/装备 装备名 - 查询装备类别、属性和适用舰种',
     '/配队 用途 | 舰船列表 - 根据你拥有的舰船分析阵容',
+    '/配装 舰船名 | 用途 - 根据装备槽位和数据库分析装备选择',
     '',
     '配队示例：',
     '/配队 14图道中 | 独角兽、海伦娜、能代、企业、君主、长门',
+    '配装示例：',
+    '/配装 企业 | Boss战',
     '',
-    '提示：请尽量填写你实际拥有的舰船。当前资料库提供基础数据，强度和配装建议会结合具体关卡进一步分析。'
+    '提示：请尽量填写你实际拥有的舰船。资料库提供基础数据；强度与配装建议仍需结合关卡机制和最新攻略判断。'
   ].join('\n');
 }
 async function askAI(prompt, history = [], extraSystem = '') {
@@ -127,7 +131,7 @@ export function createBot({ client, logger }) {
       if (now - previous < Number(process.env.USER_COOLDOWN_MS || 1500)) return;
       cooldowns.set(key, now);
 
-      const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|碧蓝)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|ping|coin|roll|8ball|ai|welcome|舰船|装备|配队|配装|碧蓝)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -163,6 +167,21 @@ export function createBot({ client, logger }) {
               ].filter(Boolean).join('\n');
               const prompt = `请为我分析碧蓝航线配队。目标：${goalPart.trim() || '通用'}。我列出的舰船：${shipNames.join('、')}。请给出前排、后排安排、每艘船的职责、队伍优缺点，以及下一步最需要补充的信息。`;
               return reply(target, await askAI(prompt, [], gameContext));
+            }
+            case '配装': {
+              if (!arg.trim()) return reply(target, '请这样使用：/配装 企业 | Boss战');
+              const [shipQuery, goal = '通用环境'] = arg.split('|', 2);
+              const context = await buildEquipmentContext(shipQuery.trim());
+              if (!context.ship) return reply(target, `没有在资料库中找到舰船“${shipQuery.trim()}”。请检查舰船名称。`);
+              const gearSystem = [
+                '你现在是《碧蓝航线》装备顾问。下面是 AzurAPI 社区数据中的舰船槽位和同类装备候选资料。',
+                '只能从候选装备中提出具体装备名；如果某槽位没有候选装备，就说明资料不足，不要凭空造装备名。',
+                '装备数据不是强度榜。必须根据装备属性、舰船技能和用户的战斗目标解释选择；若缺少护甲类型、轴、关卡或装备强化等级，说明结论可能变化。',
+                '明确区分数据事实和你的战术推断。不要声称候选列表已经按强度排名。',
+                `舰船与装备候选：${JSON.stringify(context)}`
+              ].join('\n');
+              const prompt = `请为《碧蓝航线》的${context.ship.name}推荐装备。用途：${goal.trim() || '通用环境'}。请按装备槽位逐一推荐主选、可替代选项和理由，并说明哪些判断还需要关卡或库存信息才能确定。`;
+              return reply(target, await askAI(prompt, [], gearSystem));
             }
             case 'ping': return reply(target, 'pong 🏓 机器人运行正常。');
             case 'coin': return reply(target, randomInt(2) ? '🪙 正面！' : '🪙 反面！');

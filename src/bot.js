@@ -55,7 +55,7 @@ function azurHelpText() {
   ].join('\n');
 }
 function isCreatorQuestion(input) {
-  const value = String(input || '').toLowerCase().replace(/[\\s，。！？、,.!?：:；;“”‘’"'（）()【】\\[\\]{}<>]/g, '');
+  const value = String(input || '').toLowerCase().replace(/\s/g, '').replace(/[，。！？、,.!?：:；;“”‘’"'（）()【】<>]/g, '');
   return [
     /谁(创造|制造|制作|开发|设计|编写)(了)?[你它]/,
     /[你它](是|由)?谁(创造|制造|制作|开发|设计|做出来)(的)?/,

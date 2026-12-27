@@ -13,7 +13,7 @@ const userAutoReplyCooldowns = new Map();
 
 function shouldAutoReplyInGroup(input) {
   const text = String(input || '').trim();
-  if (text.length < 4 || /^\\/?[a-z0-9_-]+(?:\\s|$)/i.test(text)) return false;
+  if (text.length < 4 || text.startsWith('/')) return false;
   if (/^(?:哈哈+|呵呵+|嗯+|哦+|啊+|[😂🤣😭🥲❤️👍👌]+)$/.test(text)) return false;
 
   const questionPatterns = [

@@ -32,7 +32,16 @@ const client = new QQBot({
 });
 
 const bot = createBot({ client, logger });
-client.on('ready', () => logger.info('Connected to QQ Open Platform Gateway'));
+let holidayTimer;
+client.on('ready', () => {
+  logger.info('Connected to QQ Open Platform Gateway');
+  void bot.sendScheduledHolidayGreetings();
+  if (!holidayTimer) {
+    holidayTimer = setInterval(() => {
+      void bot.sendScheduledHolidayGreetings().catch(err => logger.error({ err }, 'Holiday greeting scheduler failed'));
+    }, 60_000);
+  }
+});
 client.on('resumed', () => logger.info('QQ Gateway session resumed'));
 client.on('disconnected', info => logger.warn({ info }, 'QQ Gateway disconnected'));
 client.on('error', err => logger.error({ err }, 'QQ Gateway recoverable error'));
@@ -48,6 +57,7 @@ const abort = new AbortController();
 const shutdown = signal => {
   logger.info({ signal }, 'Shutting down');
   abort.abort();
+  if (holidayTimer) clearInterval(holidayTimer);
   server.close();
 };
 process.once('SIGTERM', () => shutdown('SIGTERM'));

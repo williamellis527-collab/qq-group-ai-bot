@@ -1,19 +1,19 @@
 {
   "name": "qq-group-ai-bot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "A modular QQ group AI bot with keyword replies, welcome messages and entertainment commands.",
+  "description": "QQ official open platform AI group bot.",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "check": "node --check src/index.js && node --check src/bot.js && node --check src/adapters/onebot.js"
+    "check": "node --check src/index.js && node --check src/bot.js"
   },
   "dependencies": {
+    "@tencent-connect/qqbot-nodejs": "^1.1.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "pino": "^9.6.0",
-    "ws": "^8.18.0"
+    "pino": "^9.6.0"
   }
 }

@@ -126,7 +126,7 @@ function addUserMemory(key, note, source = 'manual') {
   const text = String(note || '').trim().slice(0, 240);
   if (!text || isSensitiveMemory(text)) return false;
   const notes = userMemories.get(key) || [];
-  const normalized = value => String(value || '').toLocaleLowerCase().replace(/[\\s，。！？!?、,.；;：:]/g, '');
+  const normalized = value => String(value || '').toLocaleLowerCase().replace(/[\s，。！？!?、,.；;：:]/g, '');
   if (notes.some(item => normalized(item.text) === normalized(text))) return false;
   notes.push({ text, source, category: classifyMemory(text), importance: source === 'manual' ? 5 : 3, createdAt: new Date().toISOString() });
   userMemories.set(key, notes.slice(-30));

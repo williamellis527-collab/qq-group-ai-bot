@@ -49,7 +49,7 @@ const MEMES = [
 {term:'鼠鼠我啊',aliases:['鼠鼠我啊','鼠鼠'],category:'自嘲表达',meaning:'用“鼠鼠”作可爱化自称，常用于自嘲、卖萌或描述自己的小处境。',usage:'语气常是戏谑、委屈或自我调侃。',reply:'可以轻松接话，但不要把它用来贬低别人。'},
 {term:'纯路人',aliases:['纯路人','纯路过'],category:'语用梗',meaning:'表面表示自己只是路过的旁观者，网络上有时用于反讽或假装中立。',usage:'不代表发言者真的没有立场。',reply:'不要仅凭这几个字判断其真实身份或立场。'}
 ];
-const normalize = value => String(value || '').toLowerCase().replace(/\\s+/g, '');
+const normalize = value => String(value || '').toLowerCase().replace(/\s+/g, '');
 export function findChineseMemeMatches(input, limit = 3) {
  const text = normalize(input);
  if (!text) return [];
@@ -61,16 +61,16 @@ export function findChineseMemeMatches(input, limit = 3) {
 export function getChineseMemeContext(input) {
  const matches=findChineseMemeMatches(input,2);
  if (!matches.length) return '';
- return '【中国大陆网络梗语境参考】以下是本轮文本可能涉及的梗，仅作为理解语境的参考，不要生硬地逐条解释，也不要强行使用：\\n' +
-  matches.map(item=>'- '+item.term+'（'+item.category+'）：'+item.meaning+' 使用场景：'+item.usage+' 回应建议：'+item.reply).join('\\n');
+ return '【中国大陆网络梗语境参考】以下是本轮文本可能涉及的梗，仅作为理解语境的参考，不要生硬地逐条解释，也不要强行使用：\n' +
+  matches.map(item=>'- '+item.term+'（'+item.category+'）：'+item.meaning+' 使用场景：'+item.usage+' 回应建议：'+item.reply).join('\n');
 }
 export function getChineseMemeExplanation(input) {
  const matches=findChineseMemeMatches(input,1);
  if (!matches.length) return '这个词暂时不在我的梗库里。你可以把原句和上下文发给我，我会结合语境判断，不会乱编出处。';
  const item=matches[0];
- return '🧩 梗词：'+item.term+'\\n分类：'+item.category+'\\n意思：'+item.meaning+'\\n使用场景：'+item.usage+'\\n接梗提示：'+item.reply+'\\n\\n梗的意思会随语境变化，别脱离上下文硬套哦。';
+ return '🧩 梗词：'+item.term+'\n分类：'+item.category+'\n意思：'+item.meaning+'\n使用场景：'+item.usage+'\n接梗提示：'+item.reply+'\n\n梗的意思会随语境变化，别脱离上下文硬套哦。';
 }
 export function getChineseMemeLibrarySummary() {
  const categories=[...new Set(MEMES.map(item=>item.category))];
- return '🧠 中国大陆网络梗库（首批收录 '+MEMES.length+' 条）\\n分类：'+categories.join('、')+'\\n使用「/梗解释 梗词」查看含义和语境。梗库会逐步扩充，流行程度和含义可能随时间变化。';
+ return '🧠 中国大陆网络梗库（首批收录 '+MEMES.length+' 条）\n分类：'+categories.join('、')+'\n使用「/梗解释 梗词」查看含义和语境。梗库会逐步扩充，流行程度和含义可能随时间变化。';
 }

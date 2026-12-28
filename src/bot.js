@@ -128,7 +128,7 @@ function captureStableMemory(key, input) {
   if (memorySettings.get(key) === false) return false;
   const text = String(input || '').trim();
   if (text.length < 6 || text.length > 180 || text.startsWith('/')) return false;
-  const match = text.match(/^(?:我(?:很|特别|比较|更)?(?:喜欢|不喜欢|讨厌|偏好|热爱)|我希望你以后|以后请你|我的爱好是|我平时喜欢|我正在学习|我在学习|我目前在做|我从事)[^。！？!?\\n]{2,140}/);
+  const match = text.match(/^(?:我(?:很|特别|比较|更)?(?:喜欢|不喜欢|讨厌|偏好|热爱)|我希望你以后|以后请你|我的爱好是|我平时喜欢|我正在学习|我在学习|我目前在做|我从事)[^。！？!?\n]{2,140}/);
   if (!match) return false;
   const candidate = match[0].trim();
   if (/(病历|诊断|疾病|吃药|药物|抑郁|自杀|性取向|性生活|宗教|政治立场|身份证|银行卡|密码|住址|电话号码|真实姓名)/i.test(candidate)) return false;

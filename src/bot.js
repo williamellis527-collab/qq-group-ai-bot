@@ -78,6 +78,7 @@ const memorySettings = new Map();
 const personalityProfiles = new Map();
 const holidayGreetingsSent = new Map();
 let stateLoaded = false;
+let stateLoadPromise = null;
 
 function persistState(logger) {
   return saveBotState({
@@ -91,26 +92,31 @@ function hydrateMap(target, entries) {
     if (Array.isArray(entry) && entry.length === 2) target.set(entry[0], entry[1]);
   }
 }
-function hydrateState(logger) {
+async function hydrateState(logger) {
   if (stateLoaded) return;
-  stateLoaded = true;
-  const state = loadBotState(logger);
-  hydrateMap(conversations, state.conversations);
-  hydrateMap(groupScores, state.groupScores);
-  hydrateMap(rpgPlayers, state.rpgPlayers);
-  hydrateMap(dailyCheckins, state.dailyCheckins);
-  hydrateMap(groupModerationSettings, state.groupModerationSettings);
-  hydrateMap(userMemories, state.userMemories);
-  hydrateMap(memorySettings, state.memorySettings);
-  hydrateMap(personalityProfiles, state.personalityProfiles);
-  hydrateMap(holidayGreetingsSent, state.holidayGreetingsSent);
-  seenGroupMembers.clear();
-  for (const [groupId, members] of state.seenGroupMembers || []) {
-    seenGroupMembers.set(groupId, new Map(Array.isArray(members) ? members : []));
-  }
-  logger.info({ conversations: conversations.size, groups: seenGroupMembers.size,
-    scoreRecords: groupScores.size, memoryProfiles: userMemories.size },
-    'Persistent bot memory loaded');
+  if (stateLoadPromise) return stateLoadPromise;
+  stateLoadPromise = (async () => {
+    const state = await loadBotState(logger);
+    hydrateMap(conversations, state.conversations);
+    hydrateMap(groupScores, state.groupScores);
+    hydrateMap(rpgPlayers, state.rpgPlayers);
+    hydrateMap(dailyCheckins, state.dailyCheckins);
+    hydrateMap(groupModerationSettings, state.groupModerationSettings);
+    hydrateMap(userMemories, state.userMemories);
+    hydrateMap(memorySettings, state.memorySettings);
+    hydrateMap(personalityProfiles, state.personalityProfiles);
+    hydrateMap(holidayGreetingsSent, state.holidayGreetingsSent);
+    seenGroupMembers.clear();
+    for (const [groupId, members] of state.seenGroupMembers || []) {
+      seenGroupMembers.set(groupId, new Map(Array.isArray(members) ? members : []));
+    }
+    stateLoaded = true;
+    logger.info({ conversations: conversations.size, groups: seenGroupMembers.size,
+      scoreRecords: groupScores.size, memoryProfiles: userMemories.size },
+      'Persistent bot memory loaded');
+  })();
+  try { await stateLoadPromise; }
+  catch (error) { stateLoadPromise = null; throw error; }
 }
 function memoryKey(kind, groupId, userId) {
   return kind === 'group' ? `group:${groupId}:${userId}` : `c2c:${userId}`;
@@ -414,7 +420,7 @@ export function createBot({ client, logger }) {
 
   return {
     async sendScheduledHolidayGreetings() {
-      hydrateState(logger);
+      await hydrateState(logger);
       const now = new Date();
       const clock = taipeiClockParts(now);
       if (Number(clock.hour) < 9) return { sent: 0, reason: 'not_due' };
@@ -480,7 +486,7 @@ export function createBot({ client, logger }) {
         return;
       }
 
-      hydrateState(logger);
+      await hydrateState(logger);
 
       // Record every received group sender, including image-only/empty-text messages.
       const memberRecord = kind === 'group' && !senderIsBot

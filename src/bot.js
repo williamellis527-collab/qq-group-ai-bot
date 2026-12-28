@@ -4,6 +4,7 @@ import { renderRpgCard } from './rpg-card.js';
 import { randomInt, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
+import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanation, getChineseMemeLibrarySummary } from './chinese-memes.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -21,7 +22,7 @@ function shouldAutoReplyInGroup(input, { contextualFollowup = false } = {}) {
   if (text.length < 2 || text.startsWith('/')) return false;
   if (/^(?:哈哈+|呵呵+|嗯+|哦+|啊+|[😂🤣😭🥲❤️👍👌]+)$/.test(text)) return false;
   // Short follow-ups are valid candidates when this user recently had an AI turn.
-  if (contextualFollowup) return true;
+  if (contextualFollowup || findChineseMemeMatches(text, 1).length) return true;
 
   const questionPatterns = [
     /[？?]/,
@@ -575,7 +576,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群管状态|群管开关|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -586,6 +587,10 @@ export function createBot({ client, logger }) {
               if (!userId) return reply(target, '暂时无法识别你的 QQ 身份，稍后再试试吧。');
               return reply(target, dailyFortune(groupOpenid || target.targetId, userId));
             case 'help': return reply(target, helpText());
+            case '梗库': return reply(target, getChineseMemeLibrarySummary());
+            case '梗解释':
+              if (!arg.trim()) return reply(target, '请这样使用：/梗解释 栓Q');
+              return reply(target, getChineseMemeExplanation(arg.trim()));
             case '菜单':
             case '功能菜单': {
               const menuPath = await renderMenuImage();
@@ -833,7 +838,7 @@ export function createBot({ client, logger }) {
               '如果能判断是问其他人或明显属于群友私聊式互动，必须只输出精确标记 __NO_REPLY__。如果是自然追问或合理面向助手的问题，直接回答，不要输出标记。'
             ].join('\n\n')
           : '';
-        const answer = await askAI(text, history, [groupSystem, memoryContext, familiarityContext, moodContext,
+        const answer = await askAI(text, history, [groupSystem, memoryContext, familiarityContext, moodContext, getChineseMemeContext(text),
           '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'));
         if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
           logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');

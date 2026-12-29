@@ -10,6 +10,7 @@ const metrics = {
   aiFailures: 0,
   commandFailures: 0,
   handlerFailures: 0,
+  persistenceFailures: 0,
   lastErrorAt: null,
   lastErrorCategory: null,
   lastErrorMessage: null
@@ -70,6 +71,7 @@ export function recordMonitorError(category, error, logger, context = {}) {
   if (category === 'ai') metrics.aiFailures += 1;
   else if (category === 'command') metrics.commandFailures += 1;
   else if (category === 'handler') metrics.handlerFailures += 1;
+  else if (category === 'persistence') metrics.persistenceFailures += 1;
   const message = safeMessage(error);
   metrics.lastErrorAt = new Date().toISOString();
   metrics.lastErrorCategory = category;
@@ -99,6 +101,7 @@ export function getMonitorSnapshot(persistence = null) {
     errors: {
       commandFailures: metrics.commandFailures,
       handlerFailures: metrics.handlerFailures,
+      persistenceFailures: metrics.persistenceFailures,
       lastErrorAt: metrics.lastErrorAt,
       lastErrorCategory: metrics.lastErrorCategory,
       lastErrorMessage: metrics.lastErrorMessage

@@ -127,7 +127,10 @@ export function saveBotState(state, logger) {
     userMemories: [...state.userMemories.entries()],
     memorySettings: [...(state.memorySettings || new Map()).entries()],
     personalityProfiles: [...(state.personalityProfiles || new Map()).entries()],
-    holidayGreetingsSent: [...state.holidayGreetingsSent.entries()]
+    holidayGreetingsSent: [...state.holidayGreetingsSent.entries()],
+    userNicknames: [...(state.userNicknames || new Map()).entries()],
+    groupRules: [...(state.groupRules || new Map()).entries()],
+    groupActivityStats: [...(state.groupActivityStats || new Map()).entries()]
   };
 
   localSave(snapshot, logger);

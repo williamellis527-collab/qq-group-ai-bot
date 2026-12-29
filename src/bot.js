@@ -2,12 +2,69 @@ import { flushBotState, getPersistenceStatus, loadBotState, saveBotState, saveSe
 import { getMonitorSnapshot, incrementMetric, recordMonitorError } from './health-monitor.js';
 import { handleRpgCommand, rpgPlayers } from './rpg.js';
 import { renderRpgCard } from './rpg-card.js';
-import { randomInt, createHash } from 'node:crypto';
+import { randomInt, randomUUID, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 import { createGrassGif } from './grass-gif.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
 import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanation, getChineseMemeLibrarySummary } from './chinese-memes.js';
 import { rankRelevantMemories, classifyMemory, isSensitiveMemory } from './semantic-memory.js';
+import { posthog } from './posthog.js';
+
+// Captures only once the send succeeds. The caller still gets the original promise,
+// so its error handling is unchanged.
+function captureOnSent(sending, event, properties) {
+  sending.then(() => posthog?.capture({ event, properties }), () => {});
+  return sending;
+}
+
+// One AI Observability session per conversation. Hashed so QQ OpenIDs stay out of event properties.
+function aiSessionId(conversationId) {
+  return createHash('sha256').update(conversationId).digest('hex');
+}
+
+// Records one request to the OpenAI-compatible endpoint as an $ai_generation event.
+// The distinct id comes from withUserContext. Never throws, so analytics cannot fail a reply.
+function captureAiGeneration({ base, model, messages, traceId, sessionId, startedAt, status, data, error }) {
+  if (!posthog) return;
+  try {
+    const { origin, hostname, pathname } = new URL(base);
+    // AI_BASE_URL can point at another provider, so name it from the host (api.deepseek.com -> deepseek).
+    const provider = hostname.split('.').at(-2) || hostname;
+    const choice = data?.choices?.[0];
+    // PostHog Logs: status and timing only, never prompts, replies or error text.
+    posthog.logger[error ? 'error' : 'info'](error ? 'AI model request failed' : 'AI model request completed', {
+      model: data?.model || model,
+      provider,
+      http_status: status,
+      latency_ms: Date.now() - startedAt
+    });
+    posthog.captureAi({
+      event: '$ai_generation',
+      properties: {
+        $ai_trace_id: traceId,
+        $ai_session_id: sessionId,
+        $ai_span_id: randomUUID(),
+        $ai_span_name: 'chat_reply',
+        $ai_model: data?.model || model,
+        $ai_provider: provider,
+        $ai_base_url: `${origin}${pathname}`.replace(/\/+$/, ''),
+        $ai_input: messages,
+        $ai_output_choices: data?.choices?.map(item => item.message),
+        $ai_input_tokens: data?.usage?.prompt_tokens,
+        $ai_output_tokens: data?.usage?.completion_tokens,
+        $ai_cache_read_input_tokens: data?.usage?.prompt_tokens_details?.cached_tokens,
+        $ai_max_tokens: 900,
+        $ai_stop_reason: choice?.finish_reason,
+        $ai_latency: (Date.now() - startedAt) / 1000,
+        $ai_http_status: status,
+        $ai_is_error: Boolean(error),
+        $ai_error: error
+      }
+    });
+  } catch {
+    // Ignored on purpose.
+  }
+}
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -365,7 +422,7 @@ function isCreatorQuestion(input) {
   ].some(pattern => pattern.test(value));
 }
 
-async function askAI(prompt, history = [], extraSystem = '') {
+async function askAI(prompt, history = [], extraSystem = '', sessionId) {
   incrementMetric('aiRequests');
   try {
   const key = process.env.AI_API_KEY;
@@ -378,28 +435,34 @@ async function askAI(prompt, history = [], extraSystem = '') {
   const tsunderePrompt = '人格设定必须始终保持傲娇型：嘴上会害羞、嘴硬或轻微吐槽，行动上热心可靠；被夸时可以不好意思，被求助时认真解决问题。不要每句话都刻意傲娇，不要重复固定口头禅，不得侮辱、羞辱或攻击群友；涉及严肃问题时优先清楚、真诚地帮助。';
   const genderPrompt = '【默认性别设定】你是女性，默认以女性身份自称和回应。别人问你的性别时，明确回答自己是女生/女性。自然使用女性化的自我表达，但不要刻意卖萌、不要每句话强调性别，也不要把女性身份误套到群友或用户身上。除非用户明确要求角色扮演其他身份，否则始终保持这一设定。';
   const systemPrompt = [baseSystem, genderPrompt, tsunderePrompt, extraSystem].filter(Boolean).join('\n\n');
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...history.slice(-MAX_HISTORY_MESSAGES).map(item => ({
+      role: item.role === 'assistant' ? 'assistant' : 'user',
+      content: String(item.content || '').slice(0, 1200)
+    })),
+    { role: 'user', content: String(prompt).slice(0, 2400) }
+  ];
+  // One trace per turn; retries of the same turn share it.
+  const traceId = randomUUID();
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let response;
+    const startedAt = Date.now();
+    const generation = { base, model, messages, traceId, sessionId, startedAt };
     try {
       response = await fetch(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...history.slice(-MAX_HISTORY_MESSAGES).map(item => ({
-              role: item.role === 'assistant' ? 'assistant' : 'user',
-              content: String(item.content || '').slice(0, 1200)
-            })),
-            { role: 'user', content: String(prompt).slice(0, 2400) }
-          ],
+          messages,
           max_tokens: 900
         }),
         signal: AbortSignal.timeout(90000)
       });
     } catch (err) {
+      captureAiGeneration({ ...generation, error: err?.name || 'Error' });
       const retryable = err?.name === 'TimeoutError' || err?.name === 'TypeError';
       if (!retryable || attempt === maxAttempts) throw err;
       const delay = 1000 * (2 ** (attempt - 1)) + randomInt(0, 500);
@@ -408,12 +471,20 @@ async function askAI(prompt, history = [], extraSystem = '') {
     }
 
     if (response.ok) {
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch (err) {
+        captureAiGeneration({ ...generation, status: response.status, error: err?.name || 'Error' });
+        throw err;
+      }
+      captureAiGeneration({ ...generation, status: response.status, data });
         incrementMetric('aiSuccesses');
       return data.choices?.[0]?.message?.content?.trim() || '这次没有生成有效回答，请稍后再试。';
     }
 
     const status = response.status;
+    captureAiGeneration({ ...generation, status, error: `HTTP ${status}` });
     const detail = (await response.text()).slice(0, 500);
     const retryable = [429, 500, 502, 503, 504].includes(status);
     if (!retryable || attempt === maxAttempts) {
@@ -434,6 +505,17 @@ async function askAI(prompt, history = [], extraSystem = '') {
     recordMonitorError('ai', error);
     throw error;
   }
+}
+
+// Who sent an inbound QQ message. userId is the platform OpenID.
+export function getSender(message) {
+  const raw = message?.raw || {};
+  const author = message?.author || raw.author || {};
+  return {
+    userId: message?.senderId || author.id || author.member_openid || raw.author?.member_openid || raw.author?.user_openid,
+    senderIsBot: message?.senderIsBot === true || author.isBot === true || raw.author?.bot === true,
+    displayName: raw.author?.member_nickname || author.member_nickname || message?.senderName || author.name || raw.author?.username
+  };
 }
 
 export function createBot({ client, logger }) {
@@ -502,6 +584,7 @@ export function createBot({ client, logger }) {
           const response = await client.sendText({ scope: 'group', targetId: groupId },
             `🎉 今天是${holiday.name}！\n\n${holiday.message}\n—— 你们的傲娇小助手`);
           holidayGreetingsSent.set(key, { sentAt: new Date().toISOString(), messageId: response?.id || null });
+          posthog?.capture({ event: 'holiday_greeting_sent', properties: { holiday: holiday.id } });
           persistState(logger);
           sent += 1;
           logger.info({ groupId, holiday: holiday.name }, 'Sent proactive holiday greeting');
@@ -525,9 +608,7 @@ export function createBot({ client, logger }) {
       const groupOpenid = message.groupOpenid || raw.group_openid;
       const messageId = message.messageId || raw.id;
       const author = message.author || raw.author || {};
-      const userId = message.senderId || author.id || author.member_openid || raw.author?.member_openid || raw.author?.user_openid;
-      const senderIsBot = message.senderIsBot === true || author.isBot === true || raw.author?.bot === true;
-      const displayName = raw.author?.member_nickname || author.member_nickname || message.senderName || author.name || raw.author?.username;
+      const { userId, senderIsBot, displayName } = getSender(message);
       const avatarUrl = author.avatar || raw.author?.avatar;
       const target = message.replyTarget || (
         kind === 'group' && groupOpenid && messageId
@@ -616,6 +697,7 @@ export function createBot({ client, logger }) {
             generated = await createGrassGif({ targetAvatarUrl, senderAvatarUrl });
             await client.sendImage(target, { localPath: generated.outputPath });
             incrementMetric('repliesSent');
+            posthog?.capture({ event: 'grass_gif_sent' });
             return;
           } catch (err) {
             logger.warn({ err }, 'Could not create or send the grass reaction GIF');
@@ -633,7 +715,8 @@ export function createBot({ client, logger }) {
           const lastNotice = moderationNoticeCooldowns.get(noticeKey) || 0;
           if (now - lastNotice >= 60000) {
             moderationNoticeCooldowns.set(noticeKey, now);
-            return reply(target, `🛡️ 温馨提醒：检测到你${spamReason}，请稍微放慢一点，避免影响群友聊天。若是误判请忽略。`);
+            return captureOnSent(reply(target, `🛡️ 温馨提醒：检测到你${spamReason}，请稍微放慢一点，避免影响群友聊天。若是误判请忽略。`),
+              'spam_warning_sent');
           }
           return;
         }
@@ -662,12 +745,14 @@ export function createBot({ client, logger }) {
         const caption = `💗 今天你的老婆是：${chosen.displayName}！\n（从机器人在本群见过的 ${members.size} 位群友中随机抽选）`;
         if (chosen.avatarUrl) {
           try {
-            return await client.sendImage(target, { url: chosen.avatarUrl }, { content: caption });
+            const result = await client.sendImage(target, { url: chosen.avatarUrl }, { content: caption });
+            posthog?.capture({ event: 'daily_partner_drawn', properties: { with_avatar: true } });
+            return result;
           } catch (err) {
             logger.warn({ err }, 'Could not send selected group member avatar; falling back to text');
           }
         }
-        return reply(target, caption);
+        return captureOnSent(reply(target, caption), 'daily_partner_drawn', { with_avatar: false });
       }
 
       if (kind === 'group' && groupOpenid) {
@@ -685,6 +770,7 @@ export function createBot({ client, logger }) {
             groupGames.delete(groupOpenid);
             const points = Math.max(3, 13 - game.attempts);
             const total = addGroupPoints(groupOpenid, userId, points);
+            posthog?.capture({ event: 'guess_game_won', properties: { attempts: game.attempts, points_awarded: points } });
             return reply(target, `🎉 恭喜猜中了！答案就是 ${game.answer}！\n你用了 ${game.attempts} 次尝试，获得 ${points} 积分，当前积分 ${total}。\n发送「/排行榜」查看群内排名。`);
           }
           return reply(target, `${guess < game.answer ? '⬆️ 太小了，再猜大一点！' : '⬇️ 太大了，再猜小一点！'}（已猜 ${game.attempts} 次）`);
@@ -694,6 +780,7 @@ export function createBot({ client, logger }) {
       const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|我的身份|系统状态|检测群成员权限|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
+        posthog?.capture({ event: 'command_used', properties: { command: name.toLowerCase(), chat_kind: kind } });
         try {
           switch (name.toLowerCase()) {
             case '每日运势':
@@ -777,6 +864,7 @@ export function createBot({ client, logger }) {
               const saved = addUserMemory(key, arg.trim());
               if (!saved) return reply(target, isSensitiveMemory(arg.trim()) ? '这类敏感信息我不会保存哦。' : '这条内容已经记过啦，或者内容不适合保存。');
               persistState(logger);
+              posthog?.capture({ event: 'memory_saved', properties: { source: 'manual', chat_kind: kind } });
               return reply(target, '🧠 记住啦！我会在相关话题中优先调用这条记忆。发送「/我的记忆」查看，发送「/忘记 序号」或「/忘记 全部」删除。');
             }
             case '记忆开关': {
@@ -786,6 +874,7 @@ export function createBot({ client, logger }) {
               else if (['关闭', '关', 'off', '停用'].includes(setting)) memorySettings.set(key, false);
               else return reply(target, '请使用：/记忆开关 开启 或 /记忆开关 关闭');
               persistState(logger);
+              posthog?.capture({ event: 'memory_setting_changed', properties: { enabled: memorySettings.get(key), chat_kind: kind } });
               return reply(target, `🧠 自动长期记忆已${memorySettings.get(key) ? '开启' : '关闭'}。只会自动记录明确表达的稳定偏好；你可以随时查看或删除。`);
             }
             case '记忆状态': {
@@ -804,6 +893,7 @@ export function createBot({ client, logger }) {
               if (/^(全部|所有|all)$/i.test(arg.trim())) {
                 userMemories.delete(key);
                 persistState(logger);
+                posthog?.capture({ event: 'memory_deleted', properties: { scope: 'all', chat_kind: kind } });
                 return reply(target, '🧹 已清除你在当前群/私聊范围内的全部个人记忆。');
               }
               const index = Number.parseInt(arg.trim(), 10) - 1;
@@ -811,6 +901,7 @@ export function createBot({ client, logger }) {
               notes.splice(index, 1);
               userMemories.set(key, notes);
               persistState(logger);
+              posthog?.capture({ event: 'memory_deleted', properties: { scope: 'single', chat_kind: kind } });
               return reply(target, '🧹 已删除这条个人记忆。');
             }
             case '称呼': {
@@ -867,6 +958,7 @@ export function createBot({ client, logger }) {
               if (rule.length > 800) return reply(target, '群规最多 800 个字符，请精简后再设置。');
               groupRules.set(groupOpenid, rule);
               persistState(logger);
+              posthog?.capture({ event: 'group_setting_changed', properties: { setting: 'rules', action: 'set' } });
               return reply(target, '📌 本群自定义群规已保存。群友发送「/群规」即可查看。');
             }
             case '群规清除': {
@@ -874,6 +966,7 @@ export function createBot({ client, logger }) {
               if (!isAdmin(userId)) return reply(target, '只有配置了 ADMIN_OPENID 的机器人管理员可以清除群规。');
               groupRules.delete(groupOpenid);
               persistState(logger);
+              posthog?.capture({ event: 'group_setting_changed', properties: { setting: 'rules', action: 'cleared' } });
               return reply(target, '已清除本群自定义群规，恢复默认群规。');
             }
             case '群管状态': {
@@ -888,6 +981,10 @@ export function createBot({ client, logger }) {
               else if (['关闭', '关', 'off', '停用'].includes(setting)) groupModerationSettings.set(groupOpenid, false);
               else return reply(target, '请使用：/群管开关 开启 或 /群管开关 关闭');
               persistState(logger);
+              posthog?.capture({
+                event: 'group_setting_changed',
+                properties: { setting: 'moderation', action: isGroupModerationEnabled(groupOpenid) ? 'enabled' : 'disabled' }
+              });
               return reply(target, `🛡️ 本群温和防刷屏已${isGroupModerationEnabled(groupOpenid) ? '开启' : '关闭'}。`);
             }
             case '猜数字': {
@@ -921,6 +1018,7 @@ export function createBot({ client, logger }) {
               dailyCheckins.set(checkinKey, true);
               persistState(logger);
               const total = addGroupPoints(groupOpenid, userId, 5);
+              posthog?.capture({ event: 'daily_checkin_completed', properties: { checkin_type: 'points', points_total: total } });
               return reply(target, `✅ 签到成功！获得 5 积分。\n当前积分：${total}。明天再来签到吧！`);
             }
             case '积分': {
@@ -943,6 +1041,8 @@ export function createBot({ client, logger }) {
             case 'RPG签到':
             case 'RPG排行榜': {
               if (kind !== 'group' || !groupOpenid || !userId) return reply(target, 'RPG 身份系统请在群聊中使用哦。');
+              const playerBefore = rpgPlayers.get(`${groupOpenid}:${userId}`);
+              const lastCheckinBefore = playerBefore?.lastCheckin;
               const result = handleRpgCommand({
                 groupId: groupOpenid, userId,
                 displayName: seenGroupMembers.get(groupOpenid)?.get(userId)?.displayName || displayName || '无名冒险者',
@@ -951,6 +1051,12 @@ export function createBot({ client, logger }) {
               if (result !== null) {
                 persistState(logger);
                 const player = rpgPlayers.get(`${groupOpenid}:${userId}`);
+                if (player && !playerBefore) {
+                  posthog?.capture({ event: 'rpg_character_created', properties: { class_name: player.className } });
+                }
+                if (playerBefore && player.lastCheckin !== lastCheckinBefore) {
+                  posthog?.capture({ event: 'daily_checkin_completed', properties: { checkin_type: 'rpg', level: player.level } });
+                }
                 if (player && ['创建角色', '我的角色', 'RPG角色卡'].includes(name)) {
                   try {
                     const avatar = seenGroupMembers.get(groupOpenid)?.get(userId)?.avatarUrl;
@@ -974,6 +1080,7 @@ export function createBot({ client, logger }) {
                 return reply(target, '表情包库里还没有匹配的图片哦。把你喜欢的表情包图片发给机器人管理员导入后，就能使用啦！');
               }
               await client.sendImage(target, { localPath: sticker.path });
+              posthog?.capture({ event: 'sticker_sent', properties: { trigger: 'command', chat_kind: kind } });
               return;
             }
             case 'ping': return reply(target, 'pong 🏓 机器人运行正常。');
@@ -989,7 +1096,8 @@ export function createBot({ client, logger }) {
             }
             case 'ai': {
               if (!arg.trim()) return reply(target, '请在 /ai 后面输入问题。');
-              return reply(target, await askAI(arg));
+              const sessionId = aiSessionId(`${kind}:${target.targetId}:${userId}`);
+              return captureOnSent(reply(target, await askAI(arg, [], '', sessionId)), 'ai_reply_sent', { trigger: 'command', chat_kind: kind });
             }
             case 'welcome':
               if (!isAdmin(userId)) return reply(target, '只有机器人管理员可以使用此指令。');
@@ -998,13 +1106,18 @@ export function createBot({ client, logger }) {
           }
         } catch (err) {
           recordMonitorError('command', err, logger, { command: name });
+          if (name.toLowerCase() === 'ai') {
+            posthog?.capture({ event: 'ai_reply_failed', properties: { trigger: 'command', chat_kind: kind } });
+          }
           return reply(target, '执行失败了，请稍后再试。');
         }
       }
 
       const profileKey = memoryKey(kind, groupOpenid || target.targetId, userId);
       const personalityProfile = userId ? updatePersonalityProfile(profileKey) : { interactions: 0 };
-      captureStableMemory(profileKey, text);
+      if (captureStableMemory(profileKey, text)) {
+        posthog?.capture({ event: 'memory_saved', properties: { source: 'automatic', chat_kind: kind } });
+      }
       persistState(logger);
 
       const conversationId = `${kind}:${target.targetId}:${userId}`;
@@ -1044,6 +1157,7 @@ export function createBot({ client, logger }) {
             if (sticker) {
               stickerCooldowns.set(groupKey, now);
               await client.sendImage(target, { localPath: sticker.path });
+              posthog?.capture({ event: 'sticker_sent', properties: { trigger: 'auto_reaction', chat_kind: kind } });
               return;
             }
           }
@@ -1090,7 +1204,7 @@ export function createBot({ client, logger }) {
           : '';
         const compactMemoryContext = memoryContext.slice(0, 1000);
         const answer = await askAI(text, history, [groupSystem, groupRuleContext, compactMemoryContext, familiarityContext, nicknameContext, moodContext, getChineseMemeContext(text),
-          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'));
+          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'), aiSessionId(conversationId));
         if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
           logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');
           return;
@@ -1115,9 +1229,14 @@ export function createBot({ client, logger }) {
           lastConversationActivity.delete(lastConversationActivity.keys().next().value);
         }
         persistState(logger);
-        return reply(target, answer);
+        return captureOnSent(reply(target, answer), 'ai_reply_sent', {
+          trigger: kind === 'c2c' ? 'direct' : isBotMentioned ? 'mention' : 'auto',
+          chat_kind: kind,
+          is_followup: isContextualFollowup
+        });
       } catch (err) {
         logger.error({ err, kind }, 'AI reply failed');
+        posthog?.capture({ event: 'ai_reply_failed', properties: { chat_kind: kind } });
         return reply(target, '我收到你的消息了，但 AI 服务暂时繁忙或连接超时。请稍后再 @ 我试一次。');
       }
     }

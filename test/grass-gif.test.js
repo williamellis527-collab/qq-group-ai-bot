@@ -37,7 +37,7 @@ test('creates a looping six-frame GIF from two avatar URLs', async () => {
     assert.equal(metadata.format, 'gif');
     assert.equal(metadata.pages, 6);
     assert.equal(metadata.width, 480);
-    assert.equal(metadata.height, 480);
+    assert.equal(metadata.pageHeight, 480);
   } finally {
     await generated.cleanup();
   }

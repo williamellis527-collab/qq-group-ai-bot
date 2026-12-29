@@ -707,10 +707,10 @@ export function createBot({ client, logger }) {
                 if (!members) {
                   return reply(target, '✅ 官方群成员列表接口调用成功，但返回结构与预期不同，暂时无法统计人数。权限本身已通过接口调用验证。');
                 }
-                return reply(target, `✅ 群成员列表权限检测成功！\n接口已返回第一页 ${members.length} 位成员。${nextCursor ? '\\n本群成员还有后续分页，正式抽选时需要继续读取。' : '\\n接口没有返回下一页游标。'}\n这次只做权限检测，没有显示或保存成员名单。`);
+                return reply(target, `✅ 群成员列表权限检测成功！\n接口已返回第一页 ${members.length} 位成员。${nextCursor ? '\n本群成员还有后续分页，正式抽选时需要继续读取。' : '\n接口没有返回下一页游标。'}\n这次只做权限检测，没有显示或保存成员名单。`);
               } catch (error) {
                 const code = Number(error?.bizCode ?? error?.code ??
-                  String(error?.message || '').match(/(?:code|err_code)[^0-9]*(\\d{4,})/i)?.[1]);
+                  String(error?.message || '').match(/(?:code|err_code)[^0-9]*(\d{4,})/i)?.[1]);
                 logger.warn({
                   httpStatus: error?.httpStatus ?? null,
                   bizCode: Number.isFinite(code) ? code : null,

@@ -49,14 +49,17 @@ const SENDER_TRACK = [
   { frame: 38, left: 121 }
 ];
 const TARGET_TOP_BY_FRAME = [183, 180, 183, 180, 183, 196, 183, 196, 183, 196, 180, 183, 180, 183, 180, 183, 196, 180, 183, 196, 183, 180, 183, 180, 196, 180, 196, 180, 196, 180, 183, 180, 196, 183, 180, 196, 180, 183, 196];
-const TARGET_TRACK = TARGET_TOP_BY_FRAME.map((top, frame) => ({
+// The text above the lower chibi is part of the old avatar sticker, not a
+// caption. The new circular avatar replaces the full sticker area.
+const TARGET_TRACK = TARGET_TOP_BY_FRAME.map((faceTop, frame) => ({
   frame,
-  left: 19,
-  top,
-  width: 134,
-  height: 280 - top,
+  left: 17,
+  top: faceTop - 31,
+  width: 136,
+  height: 136,
   angle: 0
 }));
+const TARGET_TEXT_CLEAN = { left: 26, topInset: 2, width: 116, height: 29 };
 let cachedTemplateBytes;
 
 async function downloadImage(url, label) {
@@ -110,6 +113,14 @@ async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHei
     const target = interpolateTrack(frame, pages);
     const centerX = target.left + target.width / 2;
     const centerY = target.top + target.height / 2;
+    // Remove the old sticker's arched caption before placing the circular avatar.
+    // The rest of the original GIF remains untouched.
+    const textCleanSvg = Buffer.from(
+      '<svg width="' + width + '" height="' + pageHeight + '" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect x="' + TARGET_TEXT_CLEAN.left + '" y="' + (target.top + TARGET_TEXT_CLEAN.topInset) +
+      '" width="' + TARGET_TEXT_CLEAN.width + '" height="' + TARGET_TEXT_CLEAN.height + '" fill="#ffffff"/>' +
+      '</svg>'
+    );
     const targetSvg = Buffer.from(
       '<svg width="' + width + '" height="' + pageHeight + '" xmlns="http://www.w3.org/2000/svg">' +
       '<image href="data:image/png;base64,' + targetAvatar.toString('base64') + '" x="' + target.left + '" y="' + target.top +
@@ -119,6 +130,7 @@ async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHei
     );
     const sender = SENDER_TRACK[frame] ?? SENDER_TRACK[SENDER_TRACK.length - 1];
     layers.push({ input: senderAvatar, left: sender.left, top: frameTop + SENDER.top });
+    layers.push({ input: textCleanSvg, left: 0, top: frameTop });
     layers.push({ input: targetSvg, left: 0, top: frameTop });
   }
   return sharp({
@@ -135,7 +147,7 @@ async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHei
 export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   const [templateBytes, targetAvatar, senderAvatar] = await Promise.all([
     (async () => cachedTemplateBytes ??= await downloadImage(TEMPLATE_URL, 'Original GIF template'))(),
-    maskedAvatar(targetAvatarUrl, 134, 100, 'rounded-rect', 8),
+    maskedAvatar(targetAvatarUrl, 136, 136, 'circle'),
     maskedAvatar(senderAvatarUrl, SENDER.width, SENDER.height, 'circle')
   ]);
 

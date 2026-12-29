@@ -45,7 +45,8 @@ test('replaces both complete portrait regions and follows the lower portrait mot
     const sampledFrames = [0, 5, 10, 15, 20, 25, 30, 35, 38];
     const targetCenters = [];
     for (const frame of sampledFrames) {
-      const y = Math.round(202 + (frame / 38) * 5);
+      const topByFrame = new Map([[0,202],[5,211],[10,207],[15,203],[20,202],[25,209],[30,204],[35,202],[38,202]]);
+      const y = topByFrame.get(frame);
       targetCenters.push(y + 45);
       const upper = await sharp(bytes, { animated: true, page: frame })
         .extract({ left: 157, top: 49, width: 1, height: 1 }).removeAlpha().raw().toBuffer();

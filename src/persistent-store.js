@@ -1,3 +1,4 @@
+import { recordMonitorError } from './health-monitor.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -188,6 +189,7 @@ async function saveRemoteWithRetry(snapshot, logger) {
       error = err;
       lastError = safeError(err);
       remoteHealthy = false;
+      recordMonitorError('persistence', err, logger, { attempt });
       logger?.warn({ attempt, error: lastError }, 'Supabase persistence attempt failed');
       if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * (2 ** attempt)));
     }
@@ -232,15 +234,21 @@ export async function loadBotState(logger) {
   if (config) {
     try {
       const remote = await remoteLoad(logger);
+      const local = localLoad(logger);
+      const remoteTime = Date.parse(remote?.savedAt || '');
+      const localTime = Date.parse(local?.savedAt || '');
+      const recovered = Number.isFinite(localTime) && (!Number.isFinite(remoteTime) || localTime > remoteTime);
+      if (recovered) logger?.warn({ localSavedAt: local.savedAt, remoteSavedAt: remote?.savedAt || null }, 'Recovered a newer local backup; it will be synchronized to Supabase during initialization');
       remoteHealthy = true;
       stateReady = true;
       lastLoadAt = new Date().toISOString();
       lastError = null;
-      return remote || {};
+      return recovered ? local : (remote || {});
     } catch (error) {
       remoteHealthy = false;
       stateReady = false;
       lastError = safeError(error);
+      recordMonitorError('persistence', error, logger);
       logger?.error({ error: lastError }, 'Supabase is configured but unavailable; refusing to start with stale local state');
       throw error;
     }
@@ -283,8 +291,9 @@ export function saveBotState(state, logger) {
 
   pendingSnapshot = snapshot;
   if (!supabaseConfig()) {
-    localSave(snapshot, logger);
-    return Promise.resolve(true);
+    const ok = localSave(snapshot, logger);
+    pendingSnapshot = null;
+    return Promise.resolve(ok);
   }
   if (!stateReady) {
     lastError ||= 'Supabase state is not ready; remote write was withheld';

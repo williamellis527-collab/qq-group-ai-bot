@@ -3,6 +3,7 @@ import sharp from 'sharp';
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const TEMPLATE_WIDTH = 303;
 const TEMPLATE_HEIGHT = 300;
+let cachedTemplateBytes;
 
 async function downloadImage(url, label) {
   if (typeof url !== 'string' || !/^https?:\\/\\//i.test(url)) {
@@ -30,7 +31,7 @@ async function circularAvatar(url) {
 
 export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   const [templateBytes, targetAvatar, senderAvatar] = await Promise.all([
-    downloadImage(TEMPLATE_URL, 'Original GIF template'),
+    (async () => cachedTemplateBytes ??= await downloadImage(TEMPLATE_URL, 'Original GIF template'))(),
     circularAvatar(targetAvatarUrl),
     circularAvatar(senderAvatarUrl)
   ]);
@@ -48,7 +49,7 @@ export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   // Replace only the two face locations: the upper/right person and lower/left chibi.
   const output = await sharp(templateBytes, { animated: true, limitInputPixels: 20_000_000 })
     .composite([
-      { input: targetAvatar, left: 34, top: 192 },
+      { input: targetAvatar, left: 34, top: 184 },
       { input: senderAvatar, left: 64, top: 22 }
     ])
     .gif({ loop: 0, effort: 7 })

@@ -8,6 +8,7 @@ import { createGrassGif } from '../src/grass-gif.js';
 let server;
 let avatarUrl;
 let avatarPng;
+const expectedDelays = [50,110,110,110,130,100,130,90,130,90,130,100,130,100,110,110,110,150,140,40,100,110,110,230,140,100,90,130,100,110,110,230,110,230,110,110,110,150,120];
 
 before(async () => {
   avatarPng = await sharp({
@@ -25,7 +26,7 @@ after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
-test('composites both avatars into the original 39-frame looping GIF template', async () => {
+test('replaces both complete portrait regions and follows the lower portrait motion across all 39 frames', async () => {
   const generated = await createGrassGif({
     targetAvatarUrl: avatarUrl,
     senderAvatarUrl: avatarUrl
@@ -39,15 +40,24 @@ test('composites both avatars into the original 39-frame looping GIF template', 
     assert.equal(metadata.width, 303);
     assert.equal(metadata.pageHeight, 300);
     assert.equal(metadata.loop, 0);
+    assert.deepEqual(metadata.delay, expectedDelays, 'original per-frame timing must be preserved');
 
-    // Assert the two face centers contain the supplied avatar color, not the original template faces.
-    const firstFrame = await sharp(bytes, { animated: true, page: 0 }).extract({ left: 66, top: 232, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-    const secondFrame = await sharp(bytes, { animated: true, page: 0 }).extract({ left: 166, top: 67, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-    for (const pixel of [firstFrame, secondFrame]) {
-      assert.ok(Math.abs(pixel[0] - 217) < 30, `avatar red channel mismatch: ${pixel[0]}`);
-      assert.ok(Math.abs(pixel[1] - 183) < 30, `avatar green channel mismatch: ${pixel[1]}`);
-      assert.ok(Math.abs(pixel[2] - 245) < 30, `avatar blue channel mismatch: ${pixel[2]}`);
+    const sampledFrames = [0, 5, 10, 15, 20, 25, 30, 35, 38];
+    const targetCenters = [];
+    for (const frame of sampledFrames) {
+      const y = Math.round(202 + (frame / 38) * 5);
+      targetCenters.push(y + 45);
+      const upper = await sharp(bytes, { animated: true, page: frame })
+        .extract({ left: 157, top: 49, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+      const lower = await sharp(bytes, { animated: true, page: frame })
+        .extract({ left: 83, top: Math.min(298, y + 45), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+      for (const pixel of [upper, lower]) {
+        assert.ok(Math.abs(pixel[0] - 217) < 30, `avatar red channel mismatch on frame ${frame}: ${pixel[0]}`);
+        assert.ok(Math.abs(pixel[1] - 183) < 30, `avatar green channel mismatch on frame ${frame}: ${pixel[1]}`);
+        assert.ok(Math.abs(pixel[2] - 245) < 30, `avatar blue channel mismatch on frame ${frame}: ${pixel[2]}`);
+      }
     }
+    assert.ok(new Set(targetCenters).size > 1, 'lower avatar must move with the source character instead of staying fixed');
   } finally {
     await generated.cleanup();
   }

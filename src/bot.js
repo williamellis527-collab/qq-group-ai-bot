@@ -662,7 +662,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|系统状态|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|我的身份|系统状态|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -673,6 +673,11 @@ export function createBot({ client, logger }) {
               if (!userId) return reply(target, '暂时无法识别你的 QQ 身份，稍后再试试吧。');
               return reply(target, dailyFortune(groupOpenid || target.targetId, userId));
             case 'help': return reply(target, helpText());
+            case '我的身份': {
+              if (kind !== 'c2c') return reply(target, '为了保护你的身份信息，请私聊我发送「我的身份」，不要在群里查询哦。');
+              if (!userId) return reply(target, '暂时无法识别你的 QQ 用户 OpenID，请稍后再试。');
+              return reply(target, `🔐 你的 QQ 用户 OpenID：\n${userId}\n\n这是用于识别你本人身份的标识，请不要发到群里。把它发给机器人维护者确认后，才能加入管理员名单。`);
+            }
             case '系统状态': {
               if (!isAdmin(userId)) return reply(target, '只有机器人管理员可以查看系统状态。');
               const status = getMonitorSnapshot(getPersistenceStatus());

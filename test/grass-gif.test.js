@@ -10,9 +10,10 @@ const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR0
 const expectedDelays = [50,110,110,110,130,100,130,90,130,90,130,100,130,100,110,110,110,150,140,40,100,110,110,230,140,100,90,130,100,110,110,230,110,230,110,110,110,150,120];
 const senderLeftByFrame = [112,134,112,134,112,121,112,121,112,121,134,112,134,112,134,112,121,134,112,121,112,134,112,134,121,134,121,134,121,134,112,134,121,112,134,121,134,112,121];
 const targetTopByFrame = [183, 180, 183, 180, 183, 196, 183, 196, 183, 196, 180, 183, 180, 183, 180, 183, 196, 180, 183, 196, 183, 180, 183, 180, 196, 180, 196, 180, 196, 180, 183, 180, 196, 183, 180, 196, 180, 183, 196];
-const targetTrack = targetTopByFrame.map((top, frame) => ({
-  frame, left: 19, top, width: 134, height: 280 - top, angle: 0
+const targetTrack = targetTopByFrame.map((faceTop, frame) => ({
+  frame, left: 17, top: faceTop - 31, width: 136, height: 136, angle: 0
 }));
+const targetTextClean = { left: 26, topInset: 2, width: 116, height: 29 };
 
 let server;
 let targetUrl;
@@ -38,15 +39,11 @@ function nearColor(pixel, expected, tolerance = 28) {
   return pixel.every((channel, index) => Math.abs(channel - expected[index]) <= tolerance);
 }
 
-function insideRoundedRect(x, y, left, top, width, height, radiusX = 18, radiusY = radiusX, inset = 0) {
-  const halfWidth = width / 2 - inset;
-  const halfHeight = height / 2 - inset;
-  const cornerRadiusX = Math.max(0, radiusX - inset);
-  const cornerRadiusY = Math.max(0, radiusY - inset);
-  const dx = Math.max(Math.abs(x - (left + width / 2)) - (halfWidth - cornerRadiusX), 0);
-  const dy = Math.max(Math.abs(y - (top + height / 2)) - (halfHeight - cornerRadiusY), 0);
-  if (cornerRadiusX === 0 || cornerRadiusY === 0) return dx === 0 && dy === 0;
-  return (dx * dx) / (cornerRadiusX * cornerRadiusX) + (dy * dy) / (cornerRadiusY * cornerRadiusY) <= 1;
+function insideCircle(x, y, centerX, centerY, radius, inset = 0) {
+  const effectiveRadius = Math.max(0, radius - inset);
+  const dx = x - centerX;
+  const dy = y - centerY;
+  return dx * dx + dy * dy <= effectiveRadius * effectiveRadius;
 }
 
 function rawPixel(raw, width, frame, x, y) {
@@ -109,6 +106,8 @@ test('replaces both portrait interiors on every frame and preserves the original
       const cx = point.left + point.width / 2;
       const cy = point.top + point.height / 2;
       targetCenters.push(Math.round(cy));
+      const textCleanTop = point.top + targetTextClean.topInset;
+      const textCleanBottom = textCleanTop + targetTextClean.height;
 
       // Verify the whole opaque interior of both masks, not a few selected pixels.
       // The normalized inner ellipse/circle avoids only the antialiased outer edge.
@@ -126,16 +125,32 @@ test('replaces both portrait interiors on every frame and preserves the original
             assert.ok(nearColor(sender, [255,138,36]), `sender portrait residual at frame ${frame}, pixel ${x},${y}: ${[...sender]}`);
           }
 
-          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 2);
+          const targetRadius = point.width / 2 - 1;
+          const inTargetCore = insideCircle(x, y, cx, cy, targetRadius, 2);
           if (inTargetCore) {
             const target = rawPixel(outputRaw, 303, frame, x, y);
-            assert.ok(nearColor(target, [25,211,107]), `target portrait residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);
+            assert.ok(nearColor(target, [25,211,107]), `target circular avatar residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);
           }
 
-          // Only pixels covered by an actual opaque avatar mask are allowed to change.
+          const inTargetMask = insideCircle(x, y, cx, cy, targetRadius);
+          const inTextClean = x >= targetTextClean.left &&
+            x < targetTextClean.left + targetTextClean.width &&
+            y >= textCleanTop && y < textCleanBottom;
+          if (inTextClean && !inTargetMask) {
+            const cleaned = rawPixel(outputRaw, 303, frame, x, y);
+            assert.ok(nearColor(cleaned, [255,255,255], 24), `old avatar text remains at frame ${frame}, pixel ${x},${y}: ${[...cleaned]}`);
+          }
+
+          // A circular mask must not fill its four bounding-box corners.
+          if ((x === point.left + 1 && y === point.top + 1) ||
+              (x === point.left + point.width - 2 && y === point.top + point.height - 2)) {
+            const corner = rawPixel(outputRaw, 303, frame, x, y);
+            assert.ok(!nearColor(corner, [25,211,107]), `target avatar is not circular at frame ${frame}`);
+          }
+
+          // Only pixels inside either avatar circle or the explicitly cleaned caption strip may change.
           const inSenderMask = (sdx * sdx + sdy * sdy) / (senderRadius * senderRadius) <= 1;
-          const inTargetMask = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 0);
-          if (inSenderMask || inTargetMask) continue;
+          if (inSenderMask || inTargetMask || inTextClean) continue;
           const source = rawPixel(sourceRaw, 303, frame, x, y);
           const output = rawPixel(outputRaw, 303, frame, x, y);
           const difference = Math.abs(source[0] - output[0]) + Math.abs(source[1] - output[1]) + Math.abs(source[2] - output[2]);

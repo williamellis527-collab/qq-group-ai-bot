@@ -38,13 +38,15 @@ function nearColor(pixel, expected, tolerance = 28) {
   return pixel.every((channel, index) => Math.abs(channel - expected[index]) <= tolerance);
 }
 
-function insideRoundedRect(x, y, left, top, width, height, radius = 18, inset = 0) {
+function insideRoundedRect(x, y, left, top, width, height, radiusX = 18, radiusY = radiusX, inset = 0) {
   const halfWidth = width / 2 - inset;
   const halfHeight = height / 2 - inset;
-  const cornerRadius = Math.max(0, radius - inset);
-  const dx = Math.max(Math.abs(x - (left + width / 2)) - (halfWidth - cornerRadius), 0);
-  const dy = Math.max(Math.abs(y - (top + height / 2)) - (halfHeight - cornerRadius), 0);
-  return dx * dx + dy * dy <= cornerRadius * cornerRadius;
+  const cornerRadiusX = Math.max(0, radiusX - inset);
+  const cornerRadiusY = Math.max(0, radiusY - inset);
+  const dx = Math.max(Math.abs(x - (left + width / 2)) - (halfWidth - cornerRadiusX), 0);
+  const dy = Math.max(Math.abs(y - (top + height / 2)) - (halfHeight - cornerRadiusY), 0);
+  if (cornerRadiusX === 0 || cornerRadiusY === 0) return dx === 0 && dy === 0;
+  return (dx * dx) / (cornerRadiusX * cornerRadiusX) + (dy * dy) / (cornerRadiusY * cornerRadiusY) <= 1;
 }
 
 function rawPixel(raw, width, frame, x, y) {
@@ -124,7 +126,7 @@ test('replaces both portrait interiors on every frame and preserves the original
             assert.ok(nearColor(sender, [255,138,36]), `sender portrait residual at frame ${frame}, pixel ${x},${y}: ${[...sender]}`);
           }
 
-          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 1);
+          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 1);
           if (inTargetCore) {
             const target = rawPixel(outputRaw, 303, frame, x, y);
             assert.ok(nearColor(target, [25,211,107]), `target portrait residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);
@@ -132,7 +134,7 @@ test('replaces both portrait interiors on every frame and preserves the original
 
           // Only pixels covered by an actual opaque avatar mask are allowed to change.
           const inSenderMask = (sdx * sdx + sdy * sdy) / (senderRadius * senderRadius) <= 1;
-          const inTargetMask = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 0);
+          const inTargetMask = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 0);
           if (inSenderMask || inTargetMask) continue;
           const source = rawPixel(sourceRaw, 303, frame, x, y);
           const output = rawPixel(outputRaw, 303, frame, x, y);

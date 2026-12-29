@@ -48,47 +48,15 @@ const SENDER_TRACK = [
   { frame: 37, left: 112 },
   { frame: 38, left: 121 }
 ];
-const TARGET_TRACK = [
-  { frame: 0, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 1, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 2, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 3, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 4, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 5, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 6, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 7, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 8, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 9, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 10, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 11, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 12, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 13, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 14, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 15, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 16, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 17, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 18, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 19, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 20, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 21, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 22, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 23, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 24, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 25, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 26, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 27, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 28, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 29, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 30, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 31, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 32, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 33, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 34, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 35, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 36, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 37, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 38, left: 23, top: 172, width: 124, height: 90, angle: 0 }
-];
+const TARGET_TOP_BY_FRAME = [183, 180, 183, 180, 183, 196, 183, 196, 183, 196, 180, 183, 180, 183, 180, 183, 196, 180, 183, 196, 183, 180, 183, 180, 196, 180, 196, 180, 196, 180, 183, 180, 196, 183, 180, 196, 180, 183, 196];
+const TARGET_TRACK = TARGET_TOP_BY_FRAME.map((top, frame) => ({
+  frame,
+  left: 19,
+  top,
+  width: 134,
+  height: 280 - top,
+  angle: 0
+}));
 let cachedTemplateBytes;
 
 async function downloadImage(url, label) {
@@ -104,12 +72,12 @@ async function downloadImage(url, label) {
   return bytes;
 }
 
-async function maskedAvatar(url, width, height, shape) {
+async function maskedAvatar(url, width, height, shape, cornerRadius = 18) {
   const bytes = await downloadImage(url, 'Avatar');
   const radius = Math.min(width, height) / 2 - 1;
   const mask = shape === 'circle'
     ? '<circle cx="' + width / 2 + '" cy="' + height / 2 + '" r="' + radius + '" fill="white"/>'
-    : '<rect x="0.5" y="0.5" width="' + (width - 1) + '" height="' + (height - 1) + '" rx="18" ry="18" fill="white"/>';
+    : '<rect x="0.5" y="0.5" width="' + (width - 1) + '" height="' + (height - 1) + '" rx="' + cornerRadius + '" ry="' + cornerRadius + '" fill="white"/>';
   return sharp(bytes, { limitInputPixels: 20_000_000 })
     .rotate()
     .resize(width, height, { fit: 'cover', position: 'centre' })
@@ -167,7 +135,7 @@ async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHei
 export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   const [templateBytes, targetAvatar, senderAvatar] = await Promise.all([
     (async () => cachedTemplateBytes ??= await downloadImage(TEMPLATE_URL, 'Original GIF template'))(),
-    maskedAvatar(targetAvatarUrl, 124, 90, 'rounded-rect'),
+    maskedAvatar(targetAvatarUrl, 134, 100, 'rounded-rect', 8),
     maskedAvatar(senderAvatarUrl, SENDER.width, SENDER.height, 'circle')
   ]);
 

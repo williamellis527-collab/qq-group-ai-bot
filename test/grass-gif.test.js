@@ -9,47 +9,10 @@ import { createGrassGif } from '../src/grass-gif.js';
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const expectedDelays = [50,110,110,110,130,100,130,90,130,90,130,100,130,100,110,110,110,150,140,40,100,110,110,230,140,100,90,130,100,110,110,230,110,230,110,110,110,150,120];
 const senderLeftByFrame = [112,134,112,134,112,121,112,121,112,121,134,112,134,112,134,112,121,134,112,121,112,134,112,134,121,134,121,134,121,134,112,134,121,112,134,121,134,112,121];
-const targetTrack = [
-  { frame: 0, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 1, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 2, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 3, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 4, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 5, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 6, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 7, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 8, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 9, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 10, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 11, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 12, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 13, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 14, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 15, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 16, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 17, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 18, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 19, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 20, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 21, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 22, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 23, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 24, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 25, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 26, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 27, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 28, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 29, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 30, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 31, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 32, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 33, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 34, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 35, left: 23, top: 172, width: 124, height: 90, angle: 0 },
-  { frame: 36, left: 23, top: 179, width: 124, height: 90, angle: 0 },
-  { frame: 37, left: 23, top: 183, width: 124, height: 90, angle: 0 },
-  { frame: 38, left: 23, top: 172, width: 124, height: 90, angle: 0 }
-];
+const targetTopByFrame = [183, 180, 183, 180, 183, 196, 183, 196, 183, 196, 180, 183, 180, 183, 180, 183, 196, 180, 183, 196, 183, 180, 183, 180, 196, 180, 196, 180, 196, 180, 183, 180, 196, 183, 180, 196, 180, 183, 196];
+const targetTrack = targetTopByFrame.map((top, frame) => ({
+  frame, left: 19, top, width: 134, height: 280 - top, angle: 0
+}));
 
 let server;
 let targetUrl;
@@ -75,13 +38,15 @@ function nearColor(pixel, expected, tolerance = 28) {
   return pixel.every((channel, index) => Math.abs(channel - expected[index]) <= tolerance);
 }
 
-function insideRoundedRect(x, y, left, top, width, height, radius = 18, inset = 0) {
+function insideRoundedRect(x, y, left, top, width, height, radiusX = 18, radiusY = radiusX, inset = 0) {
   const halfWidth = width / 2 - inset;
   const halfHeight = height / 2 - inset;
-  const cornerRadius = Math.max(0, radius - inset);
-  const dx = Math.max(Math.abs(x - (left + width / 2)) - (halfWidth - cornerRadius), 0);
-  const dy = Math.max(Math.abs(y - (top + height / 2)) - (halfHeight - cornerRadius), 0);
-  return dx * dx + dy * dy <= cornerRadius * cornerRadius;
+  const cornerRadiusX = Math.max(0, radiusX - inset);
+  const cornerRadiusY = Math.max(0, radiusY - inset);
+  const dx = Math.max(Math.abs(x - (left + width / 2)) - (halfWidth - cornerRadiusX), 0);
+  const dy = Math.max(Math.abs(y - (top + height / 2)) - (halfHeight - cornerRadiusY), 0);
+  if (cornerRadiusX === 0 || cornerRadiusY === 0) return dx === 0 && dy === 0;
+  return (dx * dx) / (cornerRadiusX * cornerRadiusX) + (dy * dy) / (cornerRadiusY * cornerRadiusY) <= 1;
 }
 
 function rawPixel(raw, width, frame, x, y) {
@@ -161,7 +126,7 @@ test('replaces both portrait interiors on every frame and preserves the original
             assert.ok(nearColor(sender, [255,138,36]), `sender portrait residual at frame ${frame}, pixel ${x},${y}: ${[...sender]}`);
           }
 
-          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 18, 2);
+          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 2);
           if (inTargetCore) {
             const target = rawPixel(outputRaw, 303, frame, x, y);
             assert.ok(nearColor(target, [25,211,107]), `target portrait residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);
@@ -169,7 +134,7 @@ test('replaces both portrait interiors on every frame and preserves the original
 
           // Only pixels covered by an actual opaque avatar mask are allowed to change.
           const inSenderMask = (sdx * sdx + sdy * sdy) / (senderRadius * senderRadius) <= 1;
-          const inTargetMask = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 18, 0);
+          const inTargetMask = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 0);
           if (inSenderMask || inTargetMask) continue;
           const source = rawPixel(sourceRaw, 303, frame, x, y);
           const output = rawPixel(outputRaw, 303, frame, x, y);

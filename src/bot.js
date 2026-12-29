@@ -552,8 +552,10 @@ export function createBot({ client, logger }) {
       incrementMetric('messagesReceived');
 
       // Record every QQ group sender before command/mention handling. This does not require an @.
+      const memberRecord = kind === 'group' && !senderIsBot
+        ? rememberGroupMember(groupOpenid, userId, displayName, avatarUrl)
+        : null;
       if (kind === 'group' && !senderIsBot) {
-        const memberRecord = rememberGroupMember(groupOpenid, userId, displayName, avatarUrl);
         if (memberRecord?.member && groupOpenid && userId) {
           const durable = await saveSeenGroupMember(groupOpenid, userId, memberRecord.member, logger);
           if (!durable) {

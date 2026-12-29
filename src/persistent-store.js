@@ -84,6 +84,7 @@ async function remoteLoad(logger) {
   const query = new URLSearchParams({
     platform: 'eq.qq',
     group_id: 'eq.*',
+    setting_key: 'like.bot_state%',
     select: 'setting_key,setting_value,updated_at',
     limit: '50'
   });
@@ -255,7 +256,7 @@ export async function loadBotState(logger) {
 export function saveBotState(state, logger) {
   const now = Date.now();
   const recentGroupMessages = [...(state.groupRecentMessages || new Map()).entries()]
-    .map(([groupId, messages]) => [groupId, (messages || []).filter(item => now - Number(item.at || 0) <= 5 * 60 * 1000).slice(-8)])
+    .map(([groupId, messages]) => [groupId, (messages || []).filter(item => now - Number(item.at || 0) <= 5 * 60 * 1000).slice(-6)])
     .filter(([, messages]) => messages.length);
   const recentConversationActivity = [...(state.lastConversationActivity || new Map()).entries()]
     .filter(([, at]) => now - Number(at || 0) <= 3 * 60 * 1000);
@@ -296,7 +297,7 @@ export function saveBotState(state, logger) {
     saveTimer = setTimeout(() => {
       saveTimer = null;
       void flushPending(logger);
-    }, 500);
+    }, 800);
     saveTimer.unref?.();
   });
 }

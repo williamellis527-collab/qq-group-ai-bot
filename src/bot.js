@@ -703,7 +703,7 @@ export function createBot({ client, logger }) {
                 persistState(logger);
                 return reply(target, '哼，已经清除专属称呼啦。之后我就正常称呼你了！');
               }
-              if (value.length > 16 || /[\\r\\n<>]/.test(value)) return reply(target, '称呼请控制在 1–16 个字符，不要带换行或特殊标签哦。');
+              if (value.length > 16 || /[\r\n<>]/.test(value)) return reply(target, '称呼请控制在 1–16 个字符，不要带换行或特殊标签哦。');
               userNicknames.set(key, value);
               persistState(logger);
               return reply(target, `记住啦，以后就叫你「${value}」！才、才不是特意记住你的呢。`);
@@ -714,7 +714,7 @@ export function createBot({ client, logger }) {
               const count = (userMemories.get(key) || []).length;
               const nickname = userNicknames.get(key) || '尚未设置';
               const memoryEnabled = memorySettings.get(key) !== false;
-              return reply(target, `👤 你的互动档案\\n专属称呼：${nickname}\\n互动次数：${profile.interactions || 0}\\n熟悉程度：${familiarityLabel(profile.interactions || 0)}\\n已保存记忆：${count} 条\\n自动记忆：${memoryEnabled ? '开启' : '关闭'}\\n\\n发送 /称呼 新名字 可以设置专属称呼。`);
+              return reply(target, `👤 你的互动档案\n专属称呼：${nickname}\n互动次数：${profile.interactions || 0}\n熟悉程度：${familiarityLabel(profile.interactions || 0)}\n已保存记忆：${count} 条\n自动记忆：${memoryEnabled ? '开启' : '关闭'}\n\n发送 /称呼 新名字 可以设置专属称呼。`);
             }
             case '群统计':
             case '群活跃度': {
@@ -728,13 +728,13 @@ export function createBot({ client, logger }) {
                   return `${index + 1}. ${nickname}：${count} 条`;
                 });
               const memberCount = Object.keys(stats.totalMembers || {}).length;
-              return reply(target, `📊 本群活跃度统计（${stats.dailyDate || taipeiDateKey()}）\\n今日消息：${stats.dailyMessages || 0} 条\\n累计消息：${stats.totalMessages || 0} 条\\n已记录发言成员：${memberCount} 人\\n\\n今日活跃榜：\\n${ranking.length ? ranking.join('\\n') : '暂时没有排行数据'}\\n\\n注：只统计机器人实际收到的群消息，不代表 QQ 群完整发言总量。`);
+              return reply(target, `📊 本群活跃度统计（${stats.dailyDate || taipeiDateKey()}）\n今日消息：${stats.dailyMessages || 0} 条\n累计消息：${stats.totalMessages || 0} 条\n已记录发言成员：${memberCount} 人\n\n今日活跃榜：\n${ranking.length ? ranking.join('\n') : '暂时没有排行数据'}\n\n注：只统计机器人实际收到的群消息，不代表 QQ 群完整发言总量。`);
             }
             case '群规':
               if (kind !== 'group' || !groupOpenid) return reply(target, '群规请在群聊中查看哦。');
               return reply(target, groupRules.get(groupOpenid)
-                ? `📌 本群自定义群规\\n${groupRules.get(groupOpenid)}\\n\\n请大家友善交流，遵守群规。`
-                : '📌 群聊交流提示\\n1. 友善交流，尊重其他群友。\\n2. 请勿刷屏、重复发送广告或恶意骚扰。\\n3. 不发布诈骗、钓鱼链接或违法违规内容。\\n4. 发生争执时先冷静沟通，必要时联系群管理员。\\n\\n机器人目前只进行温和防刷屏提醒，不会自动禁言、踢人或删除消息。');
+                ? `📌 本群自定义群规\n${groupRules.get(groupOpenid)}\n\n请大家友善交流，遵守群规。`
+                : '📌 群聊交流提示\n1. 友善交流，尊重其他群友。\n2. 请勿刷屏、重复发送广告或恶意骚扰。\n3. 不发布诈骗、钓鱼链接或违法违规内容。\n4. 发生争执时先冷静沟通，必要时联系群管理员。\n\n机器人目前只进行温和防刷屏提醒，不会自动禁言、踢人或删除消息。');
             case '群规设置': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '群规设置请在群聊中使用。');
               if (!isAdmin(userId)) return reply(target, '只有配置了 ADMIN_OPENID 的机器人管理员可以修改群规。');

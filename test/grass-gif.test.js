@@ -8,16 +8,47 @@ import { createGrassGif } from '../src/grass-gif.js';
 
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const expectedDelays = [50,110,110,110,130,100,130,90,130,90,130,100,130,100,110,110,110,150,140,40,100,110,110,230,140,100,90,130,100,110,110,230,110,230,110,110,110,150,120];
+const senderLeftByFrame = [115,137,115,137,115,124,115,124,115,124,137,115,137,115,137,115,124,137,115,124,115,137,115,137,124,137,124,137,124,137,115,137,124,115,137,124,137,115,124];
 const targetTrack = [
-  { frame: 0, left: 25, top: 202, width: 116, height: 91, angle: -1.0 },
-  { frame: 5, left: 25, top: 211, width: 116, height: 89, angle: 0.5 },
-  { frame: 10, left: 26, top: 207, width: 115, height: 90, angle: 1.0 },
-  { frame: 15, left: 25, top: 203, width: 116, height: 91, angle: 0.0 },
-  { frame: 20, left: 25, top: 202, width: 116, height: 91, angle: -0.5 },
-  { frame: 25, left: 26, top: 209, width: 115, height: 89, angle: 0.8 },
-  { frame: 30, left: 25, top: 204, width: 116, height: 91, angle: 0.0 },
-  { frame: 35, left: 25, top: 202, width: 116, height: 91, angle: -0.8 },
-  { frame: 38, left: 25, top: 202, width: 116, height: 91, angle: -1.0 }
+  { frame: 0, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 1, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 2, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 3, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 4, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 5, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 6, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 7, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 8, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 9, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 10, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 11, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 12, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 13, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 14, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 15, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 16, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 17, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 18, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 19, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 20, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 21, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 22, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 23, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 24, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 25, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 26, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 27, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 28, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 29, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 30, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 31, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 32, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 33, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 34, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 35, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 36, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 37, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 38, left: 25, top: 172, width: 120, height: 90, angle: 0 }
 ];
 
 let server;
@@ -93,7 +124,6 @@ test('replaces both portrait interiors on every frame and preserves the original
       sharp(outputBytes, { animated: true }).removeAlpha().raw().toBuffer()
     ]);
 
-    const senderCenter = { x: 157, y: 49 };
     const targetCenters = [];
     let outsideDifference = 0;
     let outsideSamples = 0;
@@ -101,13 +131,14 @@ test('replaces both portrait interiors on every frame and preserves the original
 
     for (let frame = 0; frame < 39; frame += 1) {
       const point = trackAt(frame);
+      const senderCenter = { x: senderLeftByFrame[frame] + 60, y: 76 };
       const cx = point.left + point.width / 2;
       const cy = point.top + point.height / 2;
       targetCenters.push(Math.round(cy));
 
       // Verify the whole opaque interior of both masks, not a few selected pixels.
       // The normalized inner ellipse/circle avoids only the antialiased outer edge.
-      const senderRadius = 43;
+      const senderRadius = 59;
       const targetRadiusX = point.width / 2 - 1;
       const targetRadiusY = point.height / 2 - 1;
       const radians = point.angle * Math.PI / 180;

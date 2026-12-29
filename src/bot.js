@@ -1,4 +1,4 @@
-import { flushBotState, getPersistenceStatus, loadBotState, saveBotState } from './persistent-store.js';
+import { flushBotState, getPersistenceStatus, loadBotState, saveBotState, saveSeenGroupMember } from './persistent-store.js';
 import { getMonitorSnapshot, incrementMetric, recordMonitorError } from './health-monitor.js';
 import { handleRpgCommand, rpgPlayers } from './rpg.js';
 import { renderRpgCard } from './rpg-card.js';
@@ -469,15 +469,7 @@ export function createBot({ client, logger }) {
       avatarUrl: safeAvatar || previous?.avatarUrl,
       seenAt: Date.now()
     });
-    persistState(logger);
-    // Keep memory bounded for large or very active groups.
-    while (members.size > 5000) {
-      members.delete(members.keys().next().value);
-    }
-    while (seenGroupMembers.size > 500) {
-      seenGroupMembers.delete(seenGroupMembers.keys().next().value);
-    }
-    return { memberCount: members.size, added: !previous };
+    return { memberCount: members.size, added: !previous, member: members.get(id) };
   }
 
   return {
@@ -556,22 +548,26 @@ export function createBot({ client, logger }) {
       const text = originalContent.replace(/<@!?[^>]+>\s*/g, '').trim();
       const hasOtherUserMention = kind === 'group' && mentions.some(mention => mention?.is_you !== true);
 
-      if (!target) {
-        logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
-        return;
-      }
-
       await hydrateState(logger);
       incrementMetric('messagesReceived');
 
-      // Record every received group sender, including image-only/empty-text messages.
-      const memberRecord = kind === 'group' && !senderIsBot
-        ? rememberGroupMember(groupOpenid, userId, displayName, avatarUrl)
-        : null;
+      // Record every QQ group sender before command/mention handling. This does not require an @.
       if (kind === 'group' && !senderIsBot) {
+        const memberRecord = rememberGroupMember(groupOpenid, userId, displayName, avatarUrl);
+        if (memberRecord?.member && groupOpenid && userId) {
+          const durable = await saveSeenGroupMember(groupOpenid, userId, memberRecord.member, logger);
+          if (!durable) {
+            logger.warn({ rawEventType, hasSenderId: true }, 'Seen-member direct persistence failed; retaining snapshot fallback');
+          }
+        }
         rememberRecentGroupMessage(groupOpenid, userId, displayName, text);
         recordGroupActivity(groupOpenid, userId);
         persistState(logger);
+      }
+
+      if (!target) {
+        logger.warn({ kind, rawEventType, hasMessageId: Boolean(messageId) }, 'Cannot reply to inbound QQ message');
+        return;
       }
 
       logger.info({

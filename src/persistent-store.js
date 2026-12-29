@@ -10,6 +10,7 @@ function resolveDataDirectory() {
 
 const dataDirectory = resolveDataDirectory();
 const dataFile = path.join(dataDirectory, 'bot-memory.json');
+const LEGACY_STATE_ID = '11111111-1111-4111-8111-111111111111';
 const STATE_FIELDS = [
   'conversations', 'groupRecentMessages', 'lastConversationActivity',
   'seenGroupMembers', 'groupScores', 'rpgPlayers', 'dailyCheckins',
@@ -116,6 +117,7 @@ async function remoteLoad(logger) {
   }
 
   const legacy = byKey.get('bot_state_v1');
+  if (legacy?.migratedTo === 'bot_state_v2') throw new Error('Supabase state manifest is missing after migration');
   if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
     logger?.info('Loaded legacy bot snapshot; it will be split into durable domain records on the next save');
     return legacy;
@@ -137,6 +139,14 @@ async function remoteSave(snapshot, logger) {
     setting_value: snapshot[field] ?? [],
     description: 'QQ bot durable state: ' + field
   }));
+  rows.push({
+    id: LEGACY_STATE_ID,
+    platform: 'qq',
+    group_id: '*',
+    setting_key: 'bot_state_v1',
+    setting_value: { migratedTo: 'bot_state_v2', retiredAt: savedAt },
+    description: 'Legacy snapshot retired after migration to durable domain records'
+  });
   rows.push({
     id: deterministicUuid('meta'),
     platform: 'qq',

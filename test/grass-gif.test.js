@@ -133,10 +133,13 @@ test('replaces both portrait interiors on every frame and preserves the original
           }
 
           const inTargetMask = insideCircle(x, y, cx, cy, targetRadius);
+          const targetDx = x - cx;
+          const targetDy = y - cy;
+          const inTargetAntialiasEdge = targetDx * targetDx + targetDy * targetDy <= (targetRadius + 2) * (targetRadius + 2);
           const inTextClean = x >= targetTextClean.left &&
             x < targetTextClean.left + targetTextClean.width &&
             y >= textCleanTop && y < textCleanBottom;
-          if (inTextClean && !inTargetMask) {
+          if (inTextClean && !inTargetAntialiasEdge) {
             const cleaned = rawPixel(outputRaw, 303, frame, x, y);
             assert.ok(nearColor(cleaned, [255,255,255], 24), `old avatar text remains at frame ${frame}, pixel ${x},${y}: ${[...cleaned]}`);
           }

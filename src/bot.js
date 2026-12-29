@@ -483,6 +483,8 @@ export function createBot({ client, logger }) {
   return {
     async initialize() {
       await hydrateState(logger);
+      const saved = await persistState(logger);
+      if (!saved) throw new Error('Initial Supabase state synchronization failed; bot startup was stopped to protect persistent data');
       return getPersistenceStatus();
     },
     async flushPersistence() {
@@ -677,7 +679,7 @@ export function createBot({ client, logger }) {
               const p = status.persistence || {};
               const uptimeHours = Math.floor(status.uptimeSeconds / 3600);
               const uptimeMinutes = Math.floor((status.uptimeSeconds % 3600) / 60);
-              return reply(target, `🩺 机器人系统状态\n运行时间：${uptimeHours} 小时 ${uptimeMinutes} 分钟\nQQ Gateway：${status.gateway.connected ? '已连接' : '未连接'}\n数据库：${p.durable ? 'Supabase 持久化正常' : (p.configured ? 'Supabase 异常或未就绪' : '仅本地存储')}\n最近保存：${p.lastSaveAt || '暂无记录'}\nAI 请求：${status.ai.requests} 次，成功 ${status.ai.successes} 次，失败 ${status.ai.failures} 次\n指令异常：${status.errors.commandFailures} 次\n消息处理异常：${status.errors.handlerFailures} 次\n最近错误：${status.errors.lastErrorMessage || p.lastError || '无'}`);
+              return reply(target, `🩺 机器人系统状态\n运行时间：${uptimeHours} 小时 ${uptimeMinutes} 分钟\nQQ Gateway：${status.gateway.connected ? '已连接' : '未连接'}\n数据库：${p.durable ? 'Supabase 持久化正常' : (p.configured ? 'Supabase 异常或未就绪' : '仅本地存储')}\n最近保存：${p.lastSaveAt || '暂无记录'}\nAI 请求：${status.ai.requests} 次，成功 ${status.ai.successes} 次，失败 ${status.ai.failures} 次\n数据库异常：${status.errors.persistenceFailures} 次\n指令异常：${status.errors.commandFailures} 次\n消息处理异常：${status.errors.handlerFailures} 次\n最近错误：${status.errors.lastErrorMessage || p.lastError || '无'}`);
             }
             case '梗库': return reply(target, getChineseMemeLibrarySummary());
             case '梗解释':

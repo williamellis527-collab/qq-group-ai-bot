@@ -25,7 +25,7 @@ after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
-test('creates a looping six-frame GIF from two avatar URLs', async () => {
+test('composites both avatars into the original 39-frame looping GIF template', async () => {
   const generated = await createGrassGif({
     targetAvatarUrl: avatarUrl,
     senderAvatarUrl: avatarUrl
@@ -35,9 +35,10 @@ test('creates a looping six-frame GIF from two avatar URLs', async () => {
     assert.equal(bytes.subarray(0, 6).toString('ascii'), 'GIF89a');
     const metadata = await sharp(bytes, { animated: true }).metadata();
     assert.equal(metadata.format, 'gif');
-    assert.equal(metadata.pages, 6);
-    assert.equal(metadata.width, 480);
-    assert.equal(metadata.pageHeight, 480);
+    assert.equal(metadata.pages, 39);
+    assert.equal(metadata.width, 303);
+    assert.equal(metadata.pageHeight, 300);
+    assert.equal(metadata.loop, 0);
   } finally {
     await generated.cleanup();
   }

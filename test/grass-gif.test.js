@@ -98,22 +98,39 @@ test('replaces both portrait interiors on every frame and preserves the original
       const cy = point.top + point.height / 2;
       targetCenters.push(Math.round(cy));
 
-      // Check multiple interior pixels, not just one lucky center pixel.
-      for (const [dx, dy] of [[0,0],[-12,0],[12,0],[0,-12],[0,12],[-8,-8],[8,8]]) {
-        const sender = rawPixel(outputRaw, 303, frame, Math.round(senderCenter.x + dx), Math.round(senderCenter.y + dy));
-        const target = rawPixel(outputRaw, 303, frame, Math.round(cx + dx), Math.round(cy + dy));
-        assert.ok(nearColor(sender, [255,138,36]), `sender portrait not fully replaced at frame ${frame}, offset ${dx},${dy}: ${[...sender]}`);
-        assert.ok(nearColor(target, [25,211,107]), `target portrait not fully replaced at frame ${frame}, offset ${dx},${dy}: ${[...target]}`);
-      }
-
-      // Compare the untouched canvas, including the transparent corners around both masks.
-      // The rectangles deliberately cover the entire potential portrait bounds.
+      // Verify the whole opaque interior of both masks, not a few selected pixels.
+      // The normalized inner ellipse/circle avoids only the antialiased outer edge.
+      const senderRadius = 43;
+      const targetRadiusX = Math.min(point.width, point.height) * 0.46;
+      const targetRadiusY = point.height / 2 - 1;
+      const radians = point.angle * Math.PI / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
       for (let y = 0; y < 300; y += 1) {
         for (let x = 0; x < 303; x += 1) {
-          const inSenderBounds = x >= 112 && x <= 201 && y >= 4 && y <= 93;
-          const inTargetBounds = x >= Math.floor(point.left) - 2 && x <= Math.ceil(point.left + point.width) + 2 &&
-            y >= Math.floor(point.top) - 2 && y <= Math.ceil(point.top + point.height) + 2;
-          if (inSenderBounds || inTargetBounds) continue;
+          const sdx = x - senderCenter.x;
+          const sdy = y - senderCenter.y;
+          const inSenderCore = (sdx * sdx + sdy * sdy) / (senderRadius * senderRadius) <= 0.62;
+          if (inSenderCore) {
+            const sender = rawPixel(outputRaw, 303, frame, x, y);
+            assert.ok(nearColor(sender, [255,138,36]), `sender portrait residual at frame ${frame}, pixel ${x},${y}: ${[...sender]}`);
+          }
+
+          const dx = x - cx;
+          const dy = y - cy;
+          const localX = dx * cos + dy * sin;
+          const localY = -dx * sin + dy * cos;
+          const targetNorm = (localX * localX) / (targetRadiusX * targetRadiusX) +
+            (localY * localY) / (targetRadiusY * targetRadiusY);
+          const inTargetCore = targetNorm <= 0.62;
+          if (inTargetCore) {
+            const target = rawPixel(outputRaw, 303, frame, x, y);
+            assert.ok(nearColor(target, [25,211,107]), `target portrait residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);
+          }
+
+          // Only pixels covered by an actual opaque avatar mask are allowed to change.
+          const inSenderMask = (sdx * sdx + sdy * sdy) / (senderRadius * senderRadius) <= 1;
+          if (inSenderMask || targetNorm <= 1) continue;
           const source = rawPixel(sourceRaw, 303, frame, x, y);
           const output = rawPixel(outputRaw, 303, frame, x, y);
           const difference = Math.abs(source[0] - output[0]) + Math.abs(source[1] - output[1]) + Math.abs(source[2] - output[2]);

@@ -129,6 +129,113 @@ async function remoteLoad(logger) {
   return {};
 }
 
+function seenMemberRows(entries) {
+  const rows = [];
+  for (const [groupId, members] of entries || []) {
+    if (!groupId || !Array.isArray(members)) continue;
+    for (const [memberId, member] of members) {
+      if (!memberId || !member || typeof member !== 'object') continue;
+      const seenAt = Number(member.seenAt);
+      rows.push({
+        id: deterministicUuid('seen-group-member:' + groupId + ':' + memberId),
+        platform: 'qq',
+        group_id: String(groupId),
+        member_id: String(memberId),
+        nickname: String(member.displayName || '').slice(0, 128) || null,
+        avatar_url: typeof member.avatarUrl === 'string' && /^https?:\/\//i.test(member.avatarUrl) ? member.avatarUrl : null,
+        last_seen_at: Number.isFinite(seenAt) && seenAt > 0 ? new Date(seenAt).toISOString() : new Date().toISOString()
+      });
+    }
+  }
+  return rows;
+}
+
+async function remoteUpsertSeenMembers(entries, logger) {
+  const config = supabaseConfig();
+  if (!config) return false;
+  const rows = seenMemberRows(entries);
+  for (let offset = 0; offset < rows.length; offset += 500) {
+    const response = await fetch(config.url + '/rest/v1/group_members?on_conflict=platform,group_id,member_id', {
+      method: 'POST',
+      headers: {
+        apikey: config.key,
+        Authorization: 'Bearer ' + config.key,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify(rows.slice(offset, offset + 500)),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) {
+      const detail = safeError(await response.text());
+      throw new Error('Supabase group member write failed (' + response.status + '): ' + detail);
+    }
+  }
+  if (rows.length) logger?.info({ records: rows.length }, 'Synchronized observed group members to durable member table');
+  return true;
+}
+
+async function remoteLoadSeenMembers(logger) {
+  const config = supabaseConfig();
+  if (!config) return [];
+  const allRows = [];
+  for (let offset = 0; ; offset += 1000) {
+    const query = new URLSearchParams({
+      platform: 'eq.qq',
+      select: 'group_id,member_id,nickname,avatar_url,last_seen_at',
+      order: 'group_id.asc,member_id.asc',
+      limit: '1000',
+      offset: String(offset)
+    });
+    const response = await fetch(config.url + '/rest/v1/group_members?' + query, {
+      headers: {
+        apikey: config.key,
+        Authorization: 'Bearer ' + config.key,
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) {
+      const detail = safeError(await response.text());
+      throw new Error('Supabase group member read failed (' + response.status + '): ' + detail);
+    }
+    const page = await response.json();
+    if (!Array.isArray(page)) throw new Error('Supabase group member read returned an invalid response');
+    allRows.push(...page);
+    if (page.length < 1000) break;
+  }
+  const groups = new Map();
+  for (const row of allRows) {
+    if (!row.group_id || !row.member_id) continue;
+    let members = groups.get(row.group_id);
+    if (!members) {
+      members = new Map();
+      groups.set(row.group_id, members);
+    }
+    const at = Date.parse(row.last_seen_at || '');
+    members.set(row.member_id, {
+      displayName: row.nickname || '群友（昵称暂不可见）',
+      avatarUrl: row.avatar_url || undefined,
+      seenAt: Number.isFinite(at) ? at : Date.now()
+    });
+  }
+  logger?.info({ groups: groups.size, members: allRows.length }, 'Loaded permanently observed group members from Supabase');
+  return [...groups.entries()].map(([groupId, members]) => [groupId, [...members.entries()]]);
+}
+
+export async function saveSeenGroupMember(groupId, memberId, member, logger) {
+  const config = supabaseConfig();
+  if (!config || !groupId || !memberId) return false;
+  try {
+    await remoteUpsertSeenMembers([[String(groupId), [[String(memberId), member]]]], logger);
+    return true;
+  } catch (error) {
+    recordMonitorError('persistence', error, logger);
+    logger?.error({ error: safeError(error) }, 'Could not persist observed group member');
+    return false;
+  }
+}
+
 async function remoteSave(snapshot, logger) {
   const config = supabaseConfig();
   if (!config) return false;
@@ -243,7 +350,12 @@ export async function loadBotState(logger) {
       stateReady = true;
       lastLoadAt = new Date().toISOString();
       lastError = null;
-      return recovered ? local : (remote || {});
+      const selected = recovered ? local : (remote || {});
+      // Migrate the legacy JSON snapshot into the dedicated durable table, then load
+      // the table as the authoritative observed-member index.
+      await remoteUpsertSeenMembers(selected.seenGroupMembers || [], logger);
+      selected.seenGroupMembers = await remoteLoadSeenMembers(logger);
+      return selected;
     } catch (error) {
       remoteHealthy = false;
       stateReady = false;

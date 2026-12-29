@@ -39,6 +39,15 @@ test('composites both avatars into the original 39-frame looping GIF template', 
     assert.equal(metadata.width, 303);
     assert.equal(metadata.pageHeight, 300);
     assert.equal(metadata.loop, 0);
+
+    // Assert the two face centers contain the supplied avatar color, not the original template faces.
+    const firstFrame = await sharp(bytes, { animated: true, page: 0 }).extract({ left: 66, top: 232, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    const secondFrame = await sharp(bytes, { animated: true, page: 0 }).extract({ left: 166, top: 67, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    for (const pixel of [firstFrame, secondFrame]) {
+      assert.ok(Math.abs(pixel[0] - 217) < 30, `avatar red channel mismatch: ${pixel[0]}`);
+      assert.ok(Math.abs(pixel[1] - 183) < 30, `avatar green channel mismatch: ${pixel[1]}`);
+      assert.ok(Math.abs(pixel[2] - 245) < 30, `avatar blue channel mismatch: ${pixel[2]}`);
+    }
   } finally {
     await generated.cleanup();
   }

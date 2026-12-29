@@ -3,12 +3,92 @@ import sharp from 'sharp';
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const TEMPLATE_WIDTH = 303;
 const TEMPLATE_HEIGHT = 300;
-const TARGET_AVATAR_SIZE = 64;
-const TARGET_LEFT = 13;
-const TARGET_TOP = 181;
-const SENDER_AVATAR_SIZE = 80;
-const SENDER_LEFT = 115;
-const SENDER_TOP = 17;
+
+// Both source portraits move: the upper portrait shifts horizontally and the
+// lower chibi head bobs vertically. These positions are measured per frame.
+const SENDER = { top: 14, width: 124, height: 124, radius: 61 };
+const SENDER_TRACK = [
+  { frame: 0, left: 112 },
+  { frame: 1, left: 134 },
+  { frame: 2, left: 112 },
+  { frame: 3, left: 134 },
+  { frame: 4, left: 112 },
+  { frame: 5, left: 121 },
+  { frame: 6, left: 112 },
+  { frame: 7, left: 121 },
+  { frame: 8, left: 112 },
+  { frame: 9, left: 121 },
+  { frame: 10, left: 134 },
+  { frame: 11, left: 112 },
+  { frame: 12, left: 134 },
+  { frame: 13, left: 112 },
+  { frame: 14, left: 134 },
+  { frame: 15, left: 112 },
+  { frame: 16, left: 121 },
+  { frame: 17, left: 134 },
+  { frame: 18, left: 112 },
+  { frame: 19, left: 121 },
+  { frame: 20, left: 112 },
+  { frame: 21, left: 134 },
+  { frame: 22, left: 112 },
+  { frame: 23, left: 134 },
+  { frame: 24, left: 121 },
+  { frame: 25, left: 134 },
+  { frame: 26, left: 121 },
+  { frame: 27, left: 134 },
+  { frame: 28, left: 121 },
+  { frame: 29, left: 134 },
+  { frame: 30, left: 112 },
+  { frame: 31, left: 134 },
+  { frame: 32, left: 121 },
+  { frame: 33, left: 112 },
+  { frame: 34, left: 134 },
+  { frame: 35, left: 121 },
+  { frame: 36, left: 134 },
+  { frame: 37, left: 112 },
+  { frame: 38, left: 121 }
+];
+const TARGET_TRACK = [
+  { frame: 0, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 1, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 2, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 3, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 4, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 5, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 6, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 7, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 8, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 9, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 10, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 11, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 12, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 13, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 14, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 15, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 16, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 17, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 18, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 19, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 20, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 21, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 22, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 23, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 24, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 25, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 26, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 27, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 28, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 29, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 30, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 31, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 32, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 33, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 34, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 35, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 36, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 37, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 38, left: 23, top: 172, width: 124, height: 90, angle: 0 }
+];
 let cachedTemplateBytes;
 
 async function downloadImage(url, label) {
@@ -24,50 +104,71 @@ async function downloadImage(url, label) {
   return bytes;
 }
 
-async function circularAvatar(url, size) {
+async function maskedAvatar(url, width, height, shape) {
   const bytes = await downloadImage(url, 'Avatar');
-  const radius = Math.round(size * 0.48);
-  const center = size / 2;
-  const mask = Buffer.from('<svg width="' + size + '" height="' + size + '"><circle cx="' + center + '" cy="' + center + '" r="' + radius + '" fill="white"/></svg>');
+  const radius = Math.min(width, height) / 2 - 1;
+  const mask = shape === 'circle'
+    ? '<circle cx="' + width / 2 + '" cy="' + height / 2 + '" r="' + radius + '" fill="white"/>'
+    : '<rect x="0.5" y="0.5" width="' + (width - 1) + '" height="' + (height - 1) + '" rx="18" ry="18" fill="white"/>';
   return sharp(bytes, { limitInputPixels: 20_000_000 })
     .rotate()
-    .resize(size, size, { fit: 'cover', position: 'centre' })
-    .composite([{ input: mask, blend: 'dest-in' }])
+    .resize(width, height, { fit: 'cover', position: 'centre' })
+    .composite([{ input: Buffer.from('<svg width="' + width + '" height="' + height + '">' + mask + '</svg>'), blend: 'dest-in' }])
     .png()
     .toBuffer();
 }
 
-// Sharp exposes an animated GIF as vertically stacked pages. Build one equally
-// sized transparent overlay containing both avatars at every page's offset.
+function interpolateTrack(frame, pages) {
+  const sourceFrame = pages <= 1 ? 0 : frame * 38 / (pages - 1);
+  let right = TARGET_TRACK.findIndex(point => point.frame >= sourceFrame);
+  if (right <= 0) return TARGET_TRACK[Math.max(0, right)];
+  const a = TARGET_TRACK[right - 1];
+  const b = TARGET_TRACK[right];
+  const t = (sourceFrame - a.frame) / (b.frame - a.frame);
+  const mix = key => a[key] + (b[key] - a[key]) * t;
+  return {
+    left: Math.round(mix('left')),
+    top: Math.round(mix('top')),
+    width: Math.round(mix('width')),
+    height: Math.round(mix('height')),
+    angle: mix('angle')
+  };
+}
+
 async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHeight, pages }) {
-  const totalHeight = pageHeight * pages;
   const layers = [];
   for (let frame = 0; frame < pages; frame += 1) {
     const frameTop = frame * pageHeight;
-    layers.push(
-      { input: targetAvatar, left: TARGET_LEFT, top: frameTop + TARGET_TOP },
-      { input: senderAvatar, left: SENDER_LEFT, top: frameTop + SENDER_TOP }
+    const target = interpolateTrack(frame, pages);
+    const centerX = target.left + target.width / 2;
+    const centerY = target.top + target.height / 2;
+    const targetSvg = Buffer.from(
+      '<svg width="' + width + '" height="' + pageHeight + '" xmlns="http://www.w3.org/2000/svg">' +
+      '<image href="data:image/png;base64,' + targetAvatar.toString('base64') + '" x="' + target.left + '" y="' + target.top +
+      '" width="' + target.width + '" height="' + target.height + '" preserveAspectRatio="none" transform="rotate(' +
+      target.angle + ' ' + centerX + ' ' + centerY + ')"/>' +
+      '</svg>'
     );
+    const sender = SENDER_TRACK[frame] ?? SENDER_TRACK[SENDER_TRACK.length - 1];
+    layers.push({ input: senderAvatar, left: sender.left, top: frameTop + SENDER.top });
+    layers.push({ input: targetSvg, left: 0, top: frameTop });
   }
   return sharp({
     create: {
       width,
-      height: totalHeight,
+      height: pageHeight * pages,
       channels: 4,
       background: { r: 0, g: 0, b: 0, alpha: 0 }
     },
     limitInputPixels: 20_000_000
-  })
-    .composite(layers)
-    .png()
-    .toBuffer();
+  }).composite(layers).png().toBuffer();
 }
 
 export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   const [templateBytes, targetAvatar, senderAvatar] = await Promise.all([
     (async () => cachedTemplateBytes ??= await downloadImage(TEMPLATE_URL, 'Original GIF template'))(),
-    circularAvatar(targetAvatarUrl, TARGET_AVATAR_SIZE),
-    circularAvatar(senderAvatarUrl, SENDER_AVATAR_SIZE)
+    maskedAvatar(targetAvatarUrl, 124, 90, 'rounded-rect'),
+    maskedAvatar(senderAvatarUrl, SENDER.width, SENDER.height, 'circle')
   ]);
 
   const metadata = await sharp(templateBytes, { animated: true, limitInputPixels: 20_000_000 }).metadata();
@@ -88,7 +189,7 @@ export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
 
   const output = await sharp(templateBytes, { animated: true, limitInputPixels: 20_000_000 })
     .composite([{ input: overlay, left: 0, top: 0 }])
-    .gif({ loop: 0, effort: 7 })
+    .gif({ loop: 0, delay: metadata.delay, effort: 7 })
     .toBuffer();
 
   if (output.subarray(0, 6).toString('ascii') !== 'GIF89a') {
@@ -100,6 +201,9 @@ export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   }
   if (resultMeta.width !== metadata.width || resultMeta.pageHeight !== metadata.pageHeight) {
     throw new Error('Generated GIF dimensions changed unexpectedly');
+  }
+  if (metadata.delay && resultMeta.delay && metadata.delay.some((delay, index) => resultMeta.delay[index] !== delay)) {
+    throw new Error('Generated GIF did not preserve the original per-frame timing');
   }
 
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');

@@ -15,3 +15,12 @@ jobs:
       - run: npm install
       - run: npm run check
       - run: npm test
+      - name: Upload grass GIF visual check
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grass-gif-visual-check
+          path: |
+            ${{ runner.temp }}/grass-gif-source.gif
+            ${{ runner.temp }}/grass-gif-output.gif
+          retention-days: 1

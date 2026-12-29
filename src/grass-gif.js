@@ -3,11 +3,12 @@ import sharp from 'sharp';
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const TEMPLATE_WIDTH = 303;
 const TEMPLATE_HEIGHT = 300;
-const AVATAR_SIZE = 104;
-const TARGET_LEFT = 28;
-const TARGET_TOP = 180;
-const SENDER_LEFT = 114;
-const SENDER_TOP = 15;
+const TARGET_AVATAR_SIZE = 64;
+const TARGET_LEFT = 13;
+const TARGET_TOP = 181;
+const SENDER_AVATAR_SIZE = 80;
+const SENDER_LEFT = 115;
+const SENDER_TOP = 17;
 let cachedTemplateBytes;
 
 async function downloadImage(url, label) {
@@ -23,12 +24,14 @@ async function downloadImage(url, label) {
   return bytes;
 }
 
-async function circularAvatar(url) {
+async function circularAvatar(url, size) {
   const bytes = await downloadImage(url, 'Avatar');
-  const mask = Buffer.from('<svg width="104" height="104"><circle cx="52" cy="52" r="50" fill="white"/></svg>');
+  const radius = Math.round(size * 0.48);
+  const center = size / 2;
+  const mask = Buffer.from('<svg width="' + size + '" height="' + size + '"><circle cx="' + center + '" cy="' + center + '" r="' + radius + '" fill="white"/></svg>');
   return sharp(bytes, { limitInputPixels: 20_000_000 })
     .rotate()
-    .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: 'cover', position: 'centre' })
+    .resize(size, size, { fit: 'cover', position: 'centre' })
     .composite([{ input: mask, blend: 'dest-in' }])
     .png()
     .toBuffer();
@@ -63,8 +66,8 @@ async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHei
 export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   const [templateBytes, targetAvatar, senderAvatar] = await Promise.all([
     (async () => cachedTemplateBytes ??= await downloadImage(TEMPLATE_URL, 'Original GIF template'))(),
-    circularAvatar(targetAvatarUrl),
-    circularAvatar(senderAvatarUrl)
+    circularAvatar(targetAvatarUrl, TARGET_AVATAR_SIZE),
+    circularAvatar(senderAvatarUrl, SENDER_AVATAR_SIZE)
   ]);
 
   const metadata = await sharp(templateBytes, { animated: true, limitInputPixels: 20_000_000 }).metadata();

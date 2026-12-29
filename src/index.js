@@ -38,6 +38,7 @@ function publicHealthSnapshot() {
     errors: {
       commandFailures: status.errors.commandFailures,
       handlerFailures: status.errors.handlerFailures,
+      persistenceFailures: status.errors.persistenceFailures,
       lastErrorAt: status.errors.lastErrorAt,
       lastErrorCategory: status.errors.lastErrorCategory
     },

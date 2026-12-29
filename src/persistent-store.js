@@ -142,7 +142,7 @@ function seenMemberRows(entries) {
         group_id: String(groupId),
         member_id: String(memberId),
         nickname: String(member.displayName || '').slice(0, 128) || null,
-        avatar_url: typeof member.avatarUrl === 'string' && /^https?:\\/\\//i.test(member.avatarUrl) ? member.avatarUrl : null,
+        avatar_url: typeof member.avatarUrl === 'string' && /^https?:\/\//i.test(member.avatarUrl) ? member.avatarUrl : null,
         last_seen_at: Number.isFinite(seenAt) && seenAt > 0 ? new Date(seenAt).toISOString() : new Date().toISOString()
       });
     }

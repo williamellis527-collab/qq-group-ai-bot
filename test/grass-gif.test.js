@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import sharp from 'sharp';
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createGrassGif } from '../src/grass-gif.js';
 
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
@@ -82,6 +83,11 @@ test('replaces both portrait interiors on every frame and preserves the original
     const templateResponse = await fetch(TEMPLATE_URL, { signal: AbortSignal.timeout(15000) });
     assert.equal(templateResponse.ok, true, 'the original template must remain fetchable for regression comparison');
     const templateBytes = Buffer.from(await templateResponse.arrayBuffer());
+    if (process.env.RUNNER_TEMP) {
+      await copyFile(generated.outputPath, path.join(process.env.RUNNER_TEMP, 'grass-gif-output.gif'));
+      const sourcePath = path.join(process.env.RUNNER_TEMP, 'grass-gif-source.gif');
+      await import('node:fs/promises').then(fs => fs.writeFile(sourcePath, templateBytes));
+    }
     const [sourceRaw, outputRaw] = await Promise.all([
       sharp(templateBytes, { animated: true }).removeAlpha().raw().toBuffer(),
       sharp(outputBytes, { animated: true }).removeAlpha().raw().toBuffer()

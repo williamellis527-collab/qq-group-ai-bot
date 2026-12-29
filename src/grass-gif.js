@@ -35,7 +35,7 @@ async function downloadImage(url, label) {
 
 async function maskedAvatar(url, width, height, shape) {
   const bytes = await downloadImage(url, 'Avatar');
-  const radius = shape === 'circle' ? Math.min(width, height) / 2 - 1 : Math.min(width, height) * 0.46;
+  const radius = shape === 'circle' ? Math.min(width, height) / 2 - 1 : width / 2 - 1;
   const mask = shape === 'circle'
     ? '<circle cx="' + width / 2 + '" cy="' + height / 2 + '" r="' + radius + '" fill="white"/>'
     : '<ellipse cx="' + width / 2 + '" cy="' + height / 2 + '" rx="' + radius + '" ry="' + (height / 2 - 1) + '" fill="white"/>';

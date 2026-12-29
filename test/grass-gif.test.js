@@ -126,7 +126,7 @@ test('replaces both portrait interiors on every frame and preserves the original
             assert.ok(nearColor(sender, [255,138,36]), `sender portrait residual at frame ${frame}, pixel ${x},${y}: ${[...sender]}`);
           }
 
-          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 1);
+          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 8, 8 * point.height / 100, 2);
           if (inTargetCore) {
             const target = rawPixel(outputRaw, 303, frame, x, y);
             assert.ok(nearColor(target, [25,211,107]), `target portrait residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);

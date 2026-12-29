@@ -662,7 +662,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|我的身份|系统状态|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|我的身份|系统状态|检测群成员权限|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -677,6 +677,50 @@ export function createBot({ client, logger }) {
               if (kind !== 'c2c') return reply(target, '为了保护你的身份信息，请私聊我发送「我的身份」，不要在群里查询哦。');
               if (!userId) return reply(target, '暂时无法识别你的 QQ 用户 OpenID，请稍后再试。');
               return reply(target, `🔐 你的 QQ 用户 OpenID：\n${userId}\n\n这是用于识别你本人身份的标识，请不要发到群里。把它发给机器人维护者确认后，才能加入管理员名单。`);
+            }
+            case '检测群成员权限': {
+              if (kind !== 'group' || !groupOpenid) {
+                return reply(target, '这个检测指令只能在机器人所在的 QQ 群里使用哦。');
+              }
+              if (!isAdmin(userId)) {
+                return reply(target, '只有机器人管理员可以检测群成员列表权限。');
+              }
+              try {
+                // One-page, read-only probe. Never expose member identifiers or profile data.
+                const result = await client.api.get(
+                  `/v2/groups/${encodeURIComponent(groupOpenid)}/members`,
+                  { cursor: '' }
+                );
+                const payload = result?.data ?? result;
+                const members = Array.isArray(payload?.members)
+                  ? payload.members
+                  : Array.isArray(result?.members)
+                    ? result.members
+                    : Array.isArray(payload)
+                      ? payload
+                      : null;
+                const nextCursor = payload?.next_cursor ?? result?.next_cursor ?? '';
+                logger.info({
+                  memberCount: members?.length ?? null,
+                  hasNextPage: Boolean(nextCursor)
+                }, 'Group member-list permission diagnostic succeeded');
+                if (!members) {
+                  return reply(target, '✅ 官方群成员列表接口调用成功，但返回结构与预期不同，暂时无法统计人数。权限本身已通过接口调用验证。');
+                }
+                return reply(target, `✅ 群成员列表权限检测成功！\n接口已返回第一页 ${members.length} 位成员。${nextCursor ? '\\n本群成员还有后续分页，正式抽选时需要继续读取。' : '\\n接口没有返回下一页游标。'}\n这次只做权限检测，没有显示或保存成员名单。`);
+              } catch (error) {
+                const code = Number(error?.bizCode ?? error?.code ??
+                  String(error?.message || '').match(/(?:code|err_code)[^0-9]*(\\d{4,})/i)?.[1]);
+                logger.warn({
+                  httpStatus: error?.httpStatus ?? null,
+                  bizCode: Number.isFinite(code) ? code : null,
+                  path: error?.path ?? '/v2/groups/{group_openid}/members'
+                }, 'Group member-list permission diagnostic failed');
+                if (code === 11253) {
+                  return reply(target, '❌ 检测结果：QQ 开放平台返回 11253（应用无接口访问权限）。目前还没有群成员列表权限，需要向 QQ 开放平台申请该接口白名单。现有「每日老婆」抽选功能没有被更改。');
+                }
+                return reply(target, `⚠️ 群成员列表权限检测未能完成。HTTP 状态：${error?.httpStatus ?? '未知'}；错误码：${Number.isFinite(code) ? code : '未提供'}。现有抽选功能没有被更改。`);
+              }
             }
             case '系统状态': {
               if (!isAdmin(userId)) return reply(target, '只有机器人管理员可以查看系统状态。');

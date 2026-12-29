@@ -614,9 +614,7 @@ export function createBot({ client, logger }) {
           let generated;
           try {
             generated = await createGrassGif({ targetAvatarUrl, senderAvatarUrl });
-            await client.sendImage(target, { localPath: generated.outputPath }, {
-              content: `🌱 ${targetMember.displayName} 被 ${displayName || '群友'} 草了！`
-            });
+            await client.sendImage(target, { localPath: generated.outputPath });
             incrementMetric('repliesSent');
             return;
           } catch (err) {

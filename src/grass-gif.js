@@ -49,8 +49,8 @@ export async function createGrassGif({ targetAvatarUrl, senderAvatarUrl }) {
   // Replace only the two face locations: the upper/right person and lower/left chibi.
   const output = await sharp(templateBytes, { animated: true, limitInputPixels: 20_000_000 })
     .composite([
-      { input: targetAvatar, left: 34, top: 184 },
-      { input: senderAvatar, left: 64, top: 22 }
+      { input: targetAvatar, left: 28, top: 180 },
+      { input: senderAvatar, left: 114, top: 15 }
     ])
     .gif({ loop: 0, effort: 7 })
     .toBuffer();

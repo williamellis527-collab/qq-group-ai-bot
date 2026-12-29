@@ -6,17 +6,88 @@ const TEMPLATE_HEIGHT = 300;
 
 // The upper portrait in the source is stationary. The lower chibi head bobs
 // with the body, so its replacement follows measured keyframes from the source.
-const SENDER = { left: 113, top: 5, width: 88, height: 88, radius: 44 };
+const SENDER = { top: 16, width: 120, height: 120, radius: 59 };
+const SENDER_TRACK = [
+  { frame: 0, left: 115 },
+  { frame: 1, left: 137 },
+  { frame: 2, left: 115 },
+  { frame: 3, left: 137 },
+  { frame: 4, left: 115 },
+  { frame: 5, left: 124 },
+  { frame: 6, left: 115 },
+  { frame: 7, left: 124 },
+  { frame: 8, left: 115 },
+  { frame: 9, left: 124 },
+  { frame: 10, left: 137 },
+  { frame: 11, left: 115 },
+  { frame: 12, left: 137 },
+  { frame: 13, left: 115 },
+  { frame: 14, left: 137 },
+  { frame: 15, left: 115 },
+  { frame: 16, left: 124 },
+  { frame: 17, left: 137 },
+  { frame: 18, left: 115 },
+  { frame: 19, left: 124 },
+  { frame: 20, left: 115 },
+  { frame: 21, left: 137 },
+  { frame: 22, left: 115 },
+  { frame: 23, left: 137 },
+  { frame: 24, left: 124 },
+  { frame: 25, left: 137 },
+  { frame: 26, left: 124 },
+  { frame: 27, left: 137 },
+  { frame: 28, left: 124 },
+  { frame: 29, left: 137 },
+  { frame: 30, left: 115 },
+  { frame: 31, left: 137 },
+  { frame: 32, left: 124 },
+  { frame: 33, left: 115 },
+  { frame: 34, left: 137 },
+  { frame: 35, left: 124 },
+  { frame: 36, left: 137 },
+  { frame: 37, left: 115 },
+  { frame: 38, left: 124 }
+];
 const TARGET_TRACK = [
-  { frame: 0, left: 25, top: 202, width: 116, height: 91, angle: -1.0 },
-  { frame: 5, left: 25, top: 211, width: 116, height: 89, angle: 0.5 },
-  { frame: 10, left: 26, top: 207, width: 115, height: 90, angle: 1.0 },
-  { frame: 15, left: 25, top: 203, width: 116, height: 91, angle: 0.0 },
-  { frame: 20, left: 25, top: 202, width: 116, height: 91, angle: -0.5 },
-  { frame: 25, left: 26, top: 209, width: 115, height: 89, angle: 0.8 },
-  { frame: 30, left: 25, top: 204, width: 116, height: 91, angle: 0.0 },
-  { frame: 35, left: 25, top: 202, width: 116, height: 91, angle: -0.8 },
-  { frame: 38, left: 25, top: 202, width: 116, height: 91, angle: -1.0 }
+  { frame: 0, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 1, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 2, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 3, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 4, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 5, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 6, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 7, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 8, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 9, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 10, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 11, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 12, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 13, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 14, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 15, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 16, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 17, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 18, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 19, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 20, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 21, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 22, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 23, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 24, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 25, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 26, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 27, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 28, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 29, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 30, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 31, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 32, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 33, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 34, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 35, left: 25, top: 172, width: 120, height: 90, angle: 0 },
+  { frame: 36, left: 25, top: 179, width: 120, height: 90, angle: 0 },
+  { frame: 37, left: 25, top: 183, width: 120, height: 90, angle: 0 },
+  { frame: 38, left: 25, top: 172, width: 120, height: 90, angle: 0 }
 ];
 let cachedTemplateBytes;
 
@@ -78,7 +149,8 @@ async function buildAllFrameOverlay({ targetAvatar, senderAvatar, width, pageHei
       target.angle + ' ' + centerX + ' ' + centerY + ')"/>' +
       '</svg>'
     );
-    layers.push({ input: senderAvatar, left: SENDER.left, top: frameTop + SENDER.top });
+    const sender = SENDER_TRACK[frame] ?? SENDER_TRACK[SENDER_TRACK.length - 1];
+    layers.push({ input: senderAvatar, left: sender.left, top: frameTop + SENDER.top });
     layers.push({ input: targetSvg, left: 0, top: frameTop });
   }
   return sharp({

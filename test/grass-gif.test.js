@@ -5,60 +5,131 @@ import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { createGrassGif } from '../src/grass-gif.js';
 
-let server;
-let avatarUrl;
-let avatarPng;
+const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const expectedDelays = [50,110,110,110,130,100,130,90,130,90,130,100,130,100,110,110,110,150,140,40,100,110,110,230,140,100,90,130,100,110,110,230,110,230,110,110,110,150,120];
+const targetTrack = [
+  { frame: 0, left: 25, top: 202, width: 116, height: 91, angle: -1.0 },
+  { frame: 5, left: 25, top: 211, width: 116, height: 89, angle: 0.5 },
+  { frame: 10, left: 26, top: 207, width: 115, height: 90, angle: 1.0 },
+  { frame: 15, left: 25, top: 203, width: 116, height: 91, angle: 0.0 },
+  { frame: 20, left: 25, top: 202, width: 116, height: 91, angle: -0.5 },
+  { frame: 25, left: 26, top: 209, width: 115, height: 89, angle: 0.8 },
+  { frame: 30, left: 25, top: 204, width: 116, height: 91, angle: 0.0 },
+  { frame: 35, left: 25, top: 202, width: 116, height: 91, angle: -0.8 },
+  { frame: 38, left: 25, top: 202, width: 116, height: 91, angle: -1.0 }
+];
+
+let server;
+let targetUrl;
+let senderUrl;
+let targetPng;
+let senderPng;
+
+function trackAt(frame) {
+  const right = targetTrack.findIndex(point => point.frame >= frame);
+  if (right <= 0) return targetTrack[Math.max(0, right)];
+  const a = targetTrack[right - 1];
+  const b = targetTrack[right];
+  const t = (frame - a.frame) / (b.frame - a.frame);
+  const mix = key => a[key] + (b[key] - a[key]) * t;
+  return {
+    left: mix('left'), top: mix('top'), width: mix('width'),
+    height: mix('height'), angle: mix('angle')
+  };
+}
+
+function nearColor(pixel, expected, tolerance = 28) {
+  return pixel.every((channel, index) => Math.abs(channel - expected[index]) <= tolerance);
+}
+
+function rawPixel(raw, width, frame, x, y) {
+  const offset = ((frame * 300 + y) * width + x) * 3;
+  return raw.subarray(offset, offset + 3);
+}
 
 before(async () => {
-  avatarPng = await sharp({
-    create: { width: 64, height: 64, channels: 3, background: '#d9b7f5' }
-  }).png().toBuffer();
+  targetPng = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#19d36b' } }).png().toBuffer();
+  senderPng = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#ff8a24' } }).png().toBuffer();
   server = createServer((request, response) => {
+    const isSender = request.url === '/sender.png';
     response.writeHead(200, { 'content-type': 'image/png' });
-    response.end(avatarPng);
+    response.end(isSender ? senderPng : targetPng);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  avatarUrl = `http://127.0.0.1:${server.address().port}/avatar.png`;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  targetUrl = origin + '/target.png';
+  senderUrl = origin + '/sender.png';
 });
 
 after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
-test('replaces both complete portrait regions and follows the lower portrait motion across all 39 frames', async () => {
-  const generated = await createGrassGif({
-    targetAvatarUrl: avatarUrl,
-    senderAvatarUrl: avatarUrl
-  });
+test('replaces both portrait interiors on every frame and preserves the original animation structure', async () => {
+  const generated = await createGrassGif({ targetAvatarUrl: targetUrl, senderAvatarUrl: senderUrl });
   try {
-    const bytes = await readFile(generated.outputPath);
-    assert.equal(bytes.subarray(0, 6).toString('ascii'), 'GIF89a');
-    const metadata = await sharp(bytes, { animated: true }).metadata();
-    assert.equal(metadata.format, 'gif');
-    assert.equal(metadata.pages, 39);
-    assert.equal(metadata.width, 303);
-    assert.equal(metadata.pageHeight, 300);
-    assert.equal(metadata.loop, 0);
-    assert.deepEqual(metadata.delay, expectedDelays, 'original per-frame timing must be preserved');
+    const outputBytes = await readFile(generated.outputPath);
+    assert.equal(outputBytes.subarray(0, 6).toString('ascii'), 'GIF89a');
+    const outputMeta = await sharp(outputBytes, { animated: true }).metadata();
+    assert.equal(outputMeta.format, 'gif');
+    assert.equal(outputMeta.pages, 39);
+    assert.equal(outputMeta.width, 303);
+    assert.equal(outputMeta.pageHeight, 300);
+    assert.equal(outputMeta.loop, 0);
+    assert.deepEqual(outputMeta.delay, expectedDelays, 'the original per-frame delays must be retained');
 
-    const sampledFrames = [0, 5, 10, 15, 20, 25, 30, 35, 38];
+    const templateResponse = await fetch(TEMPLATE_URL, { signal: AbortSignal.timeout(15000) });
+    assert.equal(templateResponse.ok, true, 'the original template must remain fetchable for regression comparison');
+    const templateBytes = Buffer.from(await templateResponse.arrayBuffer());
+    const [sourceRaw, outputRaw] = await Promise.all([
+      sharp(templateBytes, { animated: true }).removeAlpha().raw().toBuffer(),
+      sharp(outputBytes, { animated: true }).removeAlpha().raw().toBuffer()
+    ]);
+
+    const senderCenter = { x: 157, y: 49 };
     const targetCenters = [];
-    for (const frame of sampledFrames) {
-      const topByFrame = new Map([[0,202],[5,211],[10,207],[15,203],[20,202],[25,209],[30,204],[35,202],[38,202]]);
-      const y = topByFrame.get(frame);
-      targetCenters.push(y + 45);
-      const upper = await sharp(bytes, { animated: true, page: frame })
-        .extract({ left: 157, top: 49, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-      const lower = await sharp(bytes, { animated: true, page: frame })
-        .extract({ left: 83, top: Math.min(298, y + 45), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-      for (const pixel of [upper, lower]) {
-        assert.ok(Math.abs(pixel[0] - 217) < 30, `avatar red channel mismatch on frame ${frame}: ${pixel[0]}`);
-        assert.ok(Math.abs(pixel[1] - 183) < 30, `avatar green channel mismatch on frame ${frame}: ${pixel[1]}`);
-        assert.ok(Math.abs(pixel[2] - 245) < 30, `avatar blue channel mismatch on frame ${frame}: ${pixel[2]}`);
+    let outsideDifference = 0;
+    let outsideSamples = 0;
+    let outsideChanged = 0;
+
+    for (let frame = 0; frame < 39; frame += 1) {
+      const point = trackAt(frame);
+      const cx = point.left + point.width / 2;
+      const cy = point.top + point.height / 2;
+      targetCenters.push(Math.round(cy));
+
+      // Check multiple interior pixels, not just one lucky center pixel.
+      for (const [dx, dy] of [[0,0],[-12,0],[12,0],[0,-12],[0,12],[-8,-8],[8,8]]) {
+        const sender = rawPixel(outputRaw, 303, frame, Math.round(senderCenter.x + dx), Math.round(senderCenter.y + dy));
+        const target = rawPixel(outputRaw, 303, frame, Math.round(cx + dx), Math.round(cy + dy));
+        assert.ok(nearColor(sender, [255,138,36]), `sender portrait not fully replaced at frame ${frame}, offset ${dx},${dy}: ${[...sender]}`);
+        assert.ok(nearColor(target, [25,211,107]), `target portrait not fully replaced at frame ${frame}, offset ${dx},${dy}: ${[...target]}`);
+      }
+
+      // Compare the untouched canvas, including the transparent corners around both masks.
+      // The rectangles deliberately cover the entire potential portrait bounds.
+      for (let y = 0; y < 300; y += 1) {
+        for (let x = 0; x < 303; x += 1) {
+          const inSenderBounds = x >= 112 && x <= 201 && y >= 4 && y <= 93;
+          const inTargetBounds = x >= Math.floor(point.left) - 2 && x <= Math.ceil(point.left + point.width) + 2 &&
+            y >= Math.floor(point.top) - 2 && y <= Math.ceil(point.top + point.height) + 2;
+          if (inSenderBounds || inTargetBounds) continue;
+          const source = rawPixel(sourceRaw, 303, frame, x, y);
+          const output = rawPixel(outputRaw, 303, frame, x, y);
+          const difference = Math.abs(source[0] - output[0]) + Math.abs(source[1] - output[1]) + Math.abs(source[2] - output[2]);
+          outsideDifference += difference;
+          outsideSamples += 1;
+          if (difference > 18) outsideChanged += 1;
+        }
       }
     }
-    assert.ok(new Set(targetCenters).size > 1, 'lower avatar must move with the source character instead of staying fixed');
+
+    const meanOutsideRgbDifference = outsideDifference / Math.max(1, outsideSamples);
+    const materiallyChangedOutsidePercent = outsideChanged / Math.max(1, outsideSamples) * 100;
+    console.log(`Outside portrait regions: mean RGB difference=${meanOutsideRgbDifference.toFixed(3)}, pixels >18 delta=${materiallyChangedOutsidePercent.toFixed(4)}%`);
+    assert.ok(new Set(targetCenters).size > 1, 'lower portrait position must change over the animation');
+    assert.ok(meanOutsideRgbDifference <= 8, `pixels outside portrait regions changed too much (mean RGB delta ${meanOutsideRgbDifference.toFixed(3)})`);
+    assert.ok(materiallyChangedOutsidePercent <= 0.5, `too many pixels outside portrait regions changed (${materiallyChangedOutsidePercent.toFixed(4)}%)`);
   } finally {
     await generated.cleanup();
   }

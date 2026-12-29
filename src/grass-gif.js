@@ -6,7 +6,7 @@ const TEMPLATE_HEIGHT = 300;
 let cachedTemplateBytes;
 
 async function downloadImage(url, label) {
-  if (typeof url !== 'string' || !/^https?:\\/\\//i.test(url)) {
+  if (typeof url !== 'string' || !(url.startsWith('https://') || url.startsWith('http://'))) {
     throw new Error(label + ' URL is missing or invalid');
   }
   const response = await fetch(url, { signal: AbortSignal.timeout(10000) });

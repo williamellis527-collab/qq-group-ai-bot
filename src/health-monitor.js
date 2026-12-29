@@ -1,3 +1,5 @@
+import { posthog } from './posthog.js';
+
 const metrics = {
   startedAt: Date.now(),
   gatewayConnected: false,
@@ -23,6 +25,15 @@ function safeMessage(error) {
     .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
     .replace(/(api[_-]?key|secret|token)(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[REDACTED]')
     .slice(0, 240);
+}
+
+// Keeps the stack frames but swaps the raw message for the redacted one.
+function redactedError(error, message) {
+  const redacted = new Error(message);
+  redacted.name = error?.name || 'Error';
+  const frames = String(error?.stack || '').split('\n').filter(line => /^\s+at /.test(line));
+  redacted.stack = [`${redacted.name}: ${message}`, ...frames].join('\n');
+  return redacted;
 }
 
 function persistErrorEvent(category, message) {
@@ -78,6 +89,7 @@ export function recordMonitorError(category, error, logger, context = {}) {
   metrics.lastErrorMessage = message;
   logger?.error({ category, error: message, ...context }, 'Bot operation failed');
   persistErrorEvent(category, message);
+  posthog?.captureException(redactedError(error, message), { properties: { category } });
 }
 
 export function getMonitorSnapshot(persistence = null) {

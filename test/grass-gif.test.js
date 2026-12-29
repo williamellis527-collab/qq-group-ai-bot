@@ -101,7 +101,7 @@ test('replaces both portrait interiors on every frame and preserves the original
       // Verify the whole opaque interior of both masks, not a few selected pixels.
       // The normalized inner ellipse/circle avoids only the antialiased outer edge.
       const senderRadius = 43;
-      const targetRadiusX = Math.min(point.width, point.height) * 0.46;
+      const targetRadiusX = point.width / 2 - 1;
       const targetRadiusY = point.height / 2 - 1;
       const radians = point.angle * Math.PI / 180;
       const cos = Math.cos(radians);

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,15 +10,44 @@ function resolveDataDirectory() {
 
 const dataDirectory = resolveDataDirectory();
 const dataFile = path.join(dataDirectory, 'bot-memory.json');
-const SUPABASE_STATE_ID = '11111111-1111-4111-8111-111111111111';
+const STATE_FIELDS = [
+  'conversations', 'groupRecentMessages', 'lastConversationActivity',
+  'seenGroupMembers', 'groupScores', 'rpgPlayers', 'dailyCheckins',
+  'groupModerationSettings', 'userMemories', 'memorySettings',
+  'personalityProfiles', 'holidayGreetingsSent', 'userNicknames',
+  'groupRules', 'groupActivityStats'
+];
+
 let pendingSnapshot = null;
 let saveTimer = null;
+let saveWaiters = [];
 let remoteSaveQueue = Promise.resolve();
+let stateReady = false;
+let remoteHealthy = false;
+let lastLoadAt = null;
+let lastSaveAt = null;
+let lastError = null;
+let lastLocalSaveAt = null;
 
 function supabaseConfig() {
   const url = process.env.SUPABASE_URL?.replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   return url && key ? { url, key } : null;
+}
+
+function deterministicUuid(value) {
+  const hex = createHash('sha256').update('qq-bot-state:' + value).digest('hex').slice(0, 32).split('');
+  hex[12] = '5';
+  hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  const raw = hex.join('');
+  return raw.slice(0, 8) + '-' + raw.slice(8, 12) + '-' + raw.slice(12, 16) + '-' + raw.slice(16, 20) + '-' + raw.slice(20);
+}
+
+function safeError(error) {
+  return String(error?.message || error || 'Unknown error')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/(api[_-]?key|secret|token)(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[REDACTED]')
+    .slice(0, 300);
 }
 
 function localLoad(logger) {
@@ -27,20 +57,22 @@ function localLoad(logger) {
     const parsed = JSON.parse(readFileSync(dataFile, 'utf8'));
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch (error) {
-    logger?.warn({ err: error, dataDirectory }, 'Could not load local bot memory');
+    logger?.warn({ error: safeError(error) }, 'Could not load local bot memory');
     return {};
   }
 }
 
 function localSave(snapshot, logger) {
-  const tempFile = `${dataFile}.${process.pid}.tmp`;
+  const tempFile = dataFile + '.' + process.pid + '.tmp';
   try {
     mkdirSync(dataDirectory, { recursive: true });
     writeFileSync(tempFile, JSON.stringify(snapshot), 'utf8');
     renameSync(tempFile, dataFile);
+    lastLocalSaveAt = new Date().toISOString();
     return true;
   } catch (error) {
-    logger?.error({ err: error, dataDirectory }, 'Could not save local bot memory');
+    logger?.error({ error: safeError(error) }, 'Could not save local bot memory');
+    lastError = safeError(error);
     return false;
   }
 }
@@ -48,77 +80,182 @@ function localSave(snapshot, logger) {
 async function remoteLoad(logger) {
   const config = supabaseConfig();
   if (!config) return null;
-  const endpoint = `${config.url}/rest/v1/bot_settings?id=eq.${SUPABASE_STATE_ID}&select=setting_value`;
-  const response = await fetch(endpoint, {
+  const query = new URLSearchParams({
+    platform: 'eq.qq',
+    group_id: 'eq.*',
+    select: 'setting_key,setting_value,updated_at',
+    limit: '50'
+  });
+  const response = await fetch(config.url + '/rest/v1/bot_settings?' + query, {
     headers: {
       apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
+      Authorization: 'Bearer ' + config.key,
       Accept: 'application/json'
     },
-    signal: AbortSignal.timeout(8000)
+    signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500);
-    throw new Error(`Supabase read failed (${response.status}): ${detail}`);
+    const detail = safeError(await response.text());
+    throw new Error('Supabase read failed (' + response.status + '): ' + detail);
   }
+
   const rows = await response.json();
-  const value = rows?.[0]?.setting_value;
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
-  return null;
+  const byKey = new Map((Array.isArray(rows) ? rows : []).map(row => [row.setting_key, row.setting_value]));
+  const meta = byKey.get('bot_state_v2:meta');
+
+  if (meta && typeof meta === 'object') {
+    const fields = Array.isArray(meta.fields) ? meta.fields : STATE_FIELDS;
+    const snapshot = { version: 2, savedAt: meta.savedAt || null };
+    for (const field of fields) {
+      const key = 'bot_state_v2:' + field;
+      if (!byKey.has(key)) throw new Error('Supabase state is incomplete: missing ' + field);
+      snapshot[field] = byKey.get(key);
+    }
+    logger?.info({ fields: fields.length, savedAt: snapshot.savedAt }, 'Loaded durable bot state from Supabase');
+    return snapshot;
+  }
+
+  const legacy = byKey.get('bot_state_v1');
+  if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+    logger?.info('Loaded legacy bot snapshot; it will be split into durable domain records on the next save');
+    return legacy;
+  }
+
+  logger?.info('No existing bot state found in Supabase; starting with an empty state');
+  return {};
 }
 
 async function remoteSave(snapshot, logger) {
   const config = supabaseConfig();
   if (!config) return false;
-  const response = await fetch(`${config.url}/rest/v1/bot_settings?on_conflict=id`, {
+  const savedAt = new Date().toISOString();
+  const rows = STATE_FIELDS.map(field => ({
+    id: deterministicUuid(field),
+    platform: 'qq',
+    group_id: '*',
+    setting_key: 'bot_state_v2:' + field,
+    setting_value: snapshot[field] ?? [],
+    description: 'QQ bot durable state: ' + field
+  }));
+  rows.push({
+    id: deterministicUuid('meta'),
+    platform: 'qq',
+    group_id: '*',
+    setting_key: 'bot_state_v2:meta',
+    setting_value: { version: 2, savedAt, fields: STATE_FIELDS },
+    description: 'QQ bot durable state manifest'
+  });
+
+  const response = await fetch(config.url + '/rest/v1/bot_settings?on_conflict=id', {
     method: 'POST',
     headers: {
       apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
+      Authorization: 'Bearer ' + config.key,
       'Content-Type': 'application/json',
       Prefer: 'resolution=merge-duplicates,return=minimal'
     },
-    body: JSON.stringify({
-      id: SUPABASE_STATE_ID,
-      platform: 'qq',
-      group_id: '*',
-      setting_key: 'bot_state_v1',
-      setting_value: snapshot,
-      description: 'QQ bot persistent state snapshot'
-    }),
-    signal: AbortSignal.timeout(12000)
+    body: JSON.stringify(rows),
+    signal: AbortSignal.timeout(15000)
   });
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500);
-    throw new Error(`Supabase write failed (${response.status}): ${detail}`);
+    const detail = safeError(await response.text());
+    throw new Error('Supabase write failed (' + response.status + '): ' + detail);
   }
+  lastSaveAt = savedAt;
+  lastError = null;
+  remoteHealthy = true;
+  logger?.debug({ records: rows.length }, 'Durable bot state saved to Supabase');
   return true;
 }
 
-export async function loadBotState(logger) {
-  try {
-    const remote = await remoteLoad(logger);
-    if (remote) {
-      logger?.info('Persistent bot memory loaded from Supabase');
-      return remote;
+async function saveRemoteWithRetry(snapshot, logger) {
+  let error;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await remoteSave(snapshot, logger);
+    } catch (err) {
+      error = err;
+      lastError = safeError(err);
+      remoteHealthy = false;
+      logger?.warn({ attempt, error: lastError }, 'Supabase persistence attempt failed');
+      if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * (2 ** attempt)));
     }
-  } catch (error) {
-    logger?.warn({ err: error }, 'Supabase memory unavailable; trying local fallback');
+  }
+  logger?.error({ error: safeError(error) }, 'Supabase persistence failed after retries');
+  return false;
+}
+
+async function flushPending(logger) {
+  if (!pendingSnapshot) return remoteHealthy;
+  const snapshot = pendingSnapshot;
+  pendingSnapshot = null;
+  const waiters = saveWaiters;
+  saveWaiters = [];
+
+  const localOk = localSave(snapshot, logger);
+  let remoteOk = false;
+  if (supabaseConfig() && remoteHealthy) {
+    remoteSaveQueue = remoteSaveQueue
+      .catch(() => false)
+      .then(() => saveRemoteWithRetry(snapshot, logger));
+    remoteOk = await remoteSaveQueue;
+  } else if (!supabaseConfig()) {
+    remoteOk = localOk;
+  } else {
+    lastError ||= 'Supabase is not ready; remote write was withheld to protect existing cloud data';
+  }
+
+  for (const resolve of waiters) resolve(Boolean(localOk && remoteOk));
+  if (pendingSnapshot && !saveTimer) {
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void flushPending(logger);
+    }, 300);
+    saveTimer.unref?.();
+  }
+  return Boolean(localOk && remoteOk);
+}
+
+export async function loadBotState(logger) {
+  const config = supabaseConfig();
+  if (config) {
+    try {
+      const remote = await remoteLoad(logger);
+      remoteHealthy = true;
+      stateReady = true;
+      lastLoadAt = new Date().toISOString();
+      lastError = null;
+      return remote || {};
+    } catch (error) {
+      remoteHealthy = false;
+      stateReady = false;
+      lastError = safeError(error);
+      logger?.error({ error: lastError }, 'Supabase is configured but unavailable; refusing to start with stale local state');
+      throw error;
+    }
   }
 
   const local = localLoad(logger);
-  if (Object.keys(local).length) {
-    logger?.info('Loaded existing local bot memory; it will be migrated to Supabase on next save');
-    return local;
-  }
-  return {};
+  stateReady = true;
+  remoteHealthy = false;
+  logger?.warn('Supabase is not configured; bot state is local-only and may not survive redeployment');
+  return local;
 }
 
 export function saveBotState(state, logger) {
+  const now = Date.now();
+  const recentGroupMessages = [...(state.groupRecentMessages || new Map()).entries()]
+    .map(([groupId, messages]) => [groupId, (messages || []).filter(item => now - Number(item.at || 0) <= 5 * 60 * 1000).slice(-8)])
+    .filter(([, messages]) => messages.length);
+  const recentConversationActivity = [...(state.lastConversationActivity || new Map()).entries()]
+    .filter(([, at]) => now - Number(at || 0) <= 3 * 60 * 1000);
+
   const snapshot = {
-    version: 1,
+    version: 2,
     savedAt: new Date().toISOString(),
     conversations: [...state.conversations.entries()],
+    groupRecentMessages: recentGroupMessages,
+    lastConversationActivity: recentConversationActivity,
     seenGroupMembers: [...state.seenGroupMembers.entries()].map(([groupId, members]) => [groupId, [...members.entries()]]),
     groupScores: [...state.groupScores.entries()],
     rpgPlayers: [...(state.rpgPlayers || new Map()).entries()],
@@ -133,25 +270,48 @@ export function saveBotState(state, logger) {
     groupActivityStats: [...(state.groupActivityStats || new Map()).entries()]
   };
 
-  localSave(snapshot, logger);
   pendingSnapshot = snapshot;
-  if (!supabaseConfig()) return Promise.resolve(false);
+  if (!supabaseConfig()) {
+    localSave(snapshot, logger);
+    return Promise.resolve(true);
+  }
+  if (!stateReady || !remoteHealthy) {
+    lastError ||= 'Supabase state is not ready; remote write was withheld';
+    return Promise.resolve(false);
+  }
 
-  if (saveTimer) clearTimeout(saveTimer);
   return new Promise(resolve => {
+    saveWaiters.push(resolve);
+    if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      const latest = pendingSnapshot;
-      pendingSnapshot = null;
-      remoteSaveQueue = remoteSaveQueue
-        .catch(() => false)
-        .then(() => remoteSave(latest, logger))
-        .catch(error => {
-          logger?.error({ err: error }, 'Could not save persistent bot memory to Supabase');
-          return false;
-        });
-      remoteSaveQueue.then(resolve);
-    }, 1200);
+      void flushPending(logger);
+    }, 500);
     saveTimer.unref?.();
   });
+}
+
+export async function flushBotState(logger) {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (pendingSnapshot) return flushPending(logger);
+  await remoteSaveQueue;
+  return !supabaseConfig() || remoteHealthy;
+}
+
+export function getPersistenceStatus() {
+  const configured = Boolean(supabaseConfig());
+  return {
+    configured,
+    mode: configured ? 'supabase' : 'local-only',
+    ready: stateReady && (!configured || remoteHealthy),
+    durable: configured && remoteHealthy,
+    pending: Boolean(pendingSnapshot || saveTimer),
+    lastLoadAt,
+    lastSaveAt,
+    lastLocalSaveAt,
+    lastError
+  };
 }

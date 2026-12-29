@@ -959,7 +959,10 @@ export function createBot({ client, logger }) {
               '如果能判断是问其他人或明显属于群友私聊式互动，必须只输出精确标记 __NO_REPLY__。如果是自然追问或合理面向助手的问题，直接回答，不要输出标记。'
             ].join('\n\n')
           : '';
-        const answer = await askAI(text, history, [groupSystem, memoryContext, familiarityContext, nicknameContext, moodContext, getChineseMemeContext(text),
+        const groupRuleContext = kind === 'group' && groupOpenid && groupRules.has(groupOpenid)
+          ? `【管理员设置的本群规则】${groupRules.get(groupOpenid)}。回复时请遵守这些规则；不要声称自己能自动禁言、踢人或删除消息。`
+          : '';
+        const answer = await askAI(text, history, [groupSystem, groupRuleContext, memoryContext, familiarityContext, nicknameContext, moodContext, getChineseMemeContext(text),
           '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'));
         if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
           logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');

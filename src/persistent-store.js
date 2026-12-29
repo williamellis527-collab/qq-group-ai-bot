@@ -194,7 +194,7 @@ async function flushPending(logger) {
 
   const localOk = localSave(snapshot, logger);
   let remoteOk = false;
-  if (supabaseConfig() && remoteHealthy) {
+  if (supabaseConfig() && stateReady) {
     remoteSaveQueue = remoteSaveQueue
       .catch(() => false)
       .then(() => saveRemoteWithRetry(snapshot, logger));
@@ -275,7 +275,7 @@ export function saveBotState(state, logger) {
     localSave(snapshot, logger);
     return Promise.resolve(true);
   }
-  if (!stateReady || !remoteHealthy) {
+  if (!stateReady) {
     lastError ||= 'Supabase state is not ready; remote write was withheld';
     return Promise.resolve(false);
   }

@@ -33,8 +33,9 @@ function trackAt(frame) {
   const t = (frame - a.frame) / (b.frame - a.frame);
   const mix = key => a[key] + (b[key] - a[key]) * t;
   return {
-    left: mix('left'), top: mix('top'), width: mix('width'),
-    height: mix('height'), angle: mix('angle')
+    left: Math.round(mix('left')), top: Math.round(mix('top')),
+    width: Math.round(mix('width')), height: Math.round(mix('height')),
+    angle: mix('angle')
   };
 }
 

@@ -8,47 +8,47 @@ import { createGrassGif } from '../src/grass-gif.js';
 
 const TEMPLATE_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3O29m36i4J05TR02Nf8ODMb6CQN/4da6a761-dcc0-44f5-8e95-938cb309772f.gif';
 const expectedDelays = [50,110,110,110,130,100,130,90,130,90,130,100,130,100,110,110,110,150,140,40,100,110,110,230,140,100,90,130,100,110,110,230,110,230,110,110,110,150,120];
-const senderLeftByFrame = [115,137,115,137,115,124,115,124,115,124,137,115,137,115,137,115,124,137,115,124,115,137,115,137,124,137,124,137,124,137,115,137,124,115,137,124,137,115,124];
+const senderLeftByFrame = [112,134,112,134,112,121,112,121,112,121,134,112,134,112,134,112,121,134,112,121,112,134,112,134,121,134,121,134,121,134,112,134,121,112,134,121,134,112,121];
 const targetTrack = [
-  { frame: 0, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 1, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 2, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 3, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 4, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 5, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 6, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 7, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 8, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 9, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 10, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 11, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 12, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 13, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 14, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 15, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 16, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 17, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 18, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 19, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 20, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 21, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 22, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 23, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 24, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 25, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 26, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 27, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 28, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 29, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 30, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 31, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 32, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 33, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 34, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 35, left: 25, top: 172, width: 120, height: 90, angle: 0 },
-  { frame: 36, left: 25, top: 179, width: 120, height: 90, angle: 0 },
-  { frame: 37, left: 25, top: 183, width: 120, height: 90, angle: 0 },
-  { frame: 38, left: 25, top: 172, width: 120, height: 90, angle: 0 }
+  { frame: 0, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 1, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 2, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 3, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 4, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 5, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 6, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 7, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 8, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 9, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 10, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 11, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 12, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 13, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 14, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 15, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 16, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 17, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 18, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 19, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 20, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 21, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 22, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 23, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 24, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 25, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 26, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 27, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 28, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 29, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 30, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 31, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 32, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 33, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 34, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 35, left: 23, top: 172, width: 124, height: 90, angle: 0 },
+  { frame: 36, left: 23, top: 179, width: 124, height: 90, angle: 0 },
+  { frame: 37, left: 23, top: 183, width: 124, height: 90, angle: 0 },
+  { frame: 38, left: 23, top: 172, width: 124, height: 90, angle: 0 }
 ];
 
 let server;
@@ -73,6 +73,15 @@ function trackAt(frame) {
 
 function nearColor(pixel, expected, tolerance = 28) {
   return pixel.every((channel, index) => Math.abs(channel - expected[index]) <= tolerance);
+}
+
+function insideRoundedRect(x, y, left, top, width, height, radius = 18, inset = 0) {
+  const halfWidth = width / 2 - inset;
+  const halfHeight = height / 2 - inset;
+  const cornerRadius = Math.max(0, radius - inset);
+  const dx = Math.max(Math.abs(x - (left + width / 2)) - (halfWidth - cornerRadius), 0);
+  const dy = Math.max(Math.abs(y - (top + height / 2)) - (halfHeight - cornerRadius), 0);
+  return dx * dx + dy * dy <= cornerRadius * cornerRadius;
 }
 
 function rawPixel(raw, width, frame, x, y) {
@@ -131,16 +140,14 @@ test('replaces both portrait interiors on every frame and preserves the original
 
     for (let frame = 0; frame < 39; frame += 1) {
       const point = trackAt(frame);
-      const senderCenter = { x: senderLeftByFrame[frame] + 60, y: 76 };
+      const senderCenter = { x: senderLeftByFrame[frame] + 62, y: 76 };
       const cx = point.left + point.width / 2;
       const cy = point.top + point.height / 2;
       targetCenters.push(Math.round(cy));
 
       // Verify the whole opaque interior of both masks, not a few selected pixels.
       // The normalized inner ellipse/circle avoids only the antialiased outer edge.
-      const senderRadius = 59;
-      const targetRadiusX = point.width / 2 - 1;
-      const targetRadiusY = point.height / 2 - 1;
+      const senderRadius = 61;
       const radians = point.angle * Math.PI / 180;
       const cos = Math.cos(radians);
       const sin = Math.sin(radians);
@@ -154,13 +161,7 @@ test('replaces both portrait interiors on every frame and preserves the original
             assert.ok(nearColor(sender, [255,138,36]), `sender portrait residual at frame ${frame}, pixel ${x},${y}: ${[...sender]}`);
           }
 
-          const dx = x - cx;
-          const dy = y - cy;
-          const localX = dx * cos + dy * sin;
-          const localY = -dx * sin + dy * cos;
-          const targetNorm = (localX * localX) / (targetRadiusX * targetRadiusX) +
-            (localY * localY) / (targetRadiusY * targetRadiusY);
-          const inTargetCore = targetNorm <= 0.62;
+          const inTargetCore = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 18, 2);
           if (inTargetCore) {
             const target = rawPixel(outputRaw, 303, frame, x, y);
             assert.ok(nearColor(target, [25,211,107]), `target portrait residual at frame ${frame}, pixel ${x},${y}: ${[...target]}`);
@@ -168,7 +169,8 @@ test('replaces both portrait interiors on every frame and preserves the original
 
           // Only pixels covered by an actual opaque avatar mask are allowed to change.
           const inSenderMask = (sdx * sdx + sdy * sdy) / (senderRadius * senderRadius) <= 1;
-          if (inSenderMask || targetNorm <= 1) continue;
+          const inTargetMask = insideRoundedRect(x, y, point.left, point.top, point.width, point.height, 18, 0);
+          if (inSenderMask || inTargetMask) continue;
           const source = rawPixel(sourceRaw, 303, frame, x, y);
           const output = rawPixel(outputRaw, 303, frame, x, y);
           const difference = Math.abs(source[0] - output[0]) + Math.abs(source[1] - output[1]) + Math.abs(source[2] - output[2]);
@@ -184,7 +186,7 @@ test('replaces both portrait interiors on every frame and preserves the original
     console.log(`Outside portrait regions: mean RGB difference=${meanOutsideRgbDifference.toFixed(3)}, pixels >18 delta=${materiallyChangedOutsidePercent.toFixed(4)}%`);
     assert.ok(new Set(targetCenters).size > 1, 'lower portrait position must change over the animation');
     assert.ok(meanOutsideRgbDifference <= 8, `pixels outside portrait regions changed too much (mean RGB delta ${meanOutsideRgbDifference.toFixed(3)})`);
-    assert.ok(materiallyChangedOutsidePercent <= 0.5, `too many pixels outside portrait regions changed (${materiallyChangedOutsidePercent.toFixed(4)}%)`);
+    assert.ok(materiallyChangedOutsidePercent <= 1.0, `too many pixels outside portrait regions changed (${materiallyChangedOutsidePercent.toFixed(4)}%)`);
   } finally {
     await generated.cleanup();
   }

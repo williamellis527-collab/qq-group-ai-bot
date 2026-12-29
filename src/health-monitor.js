@@ -15,11 +15,43 @@ const metrics = {
   lastErrorMessage: null
 };
 
+const persistedErrorCooldowns = new Map();
+
 function safeMessage(error) {
   return String(error?.message || error || 'Unknown error')
     .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
     .replace(/(api[_-]?key|secret|token)(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[REDACTED]')
     .slice(0, 240);
+}
+
+function persistErrorEvent(category, message) {
+  const url = process.env.SUPABASE_URL?.replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return;
+  const signature = category + ':' + message;
+  const now = Date.now();
+  if (now - (persistedErrorCooldowns.get(signature) || 0) < 60_000) return;
+  persistedErrorCooldowns.set(signature, now);
+  while (persistedErrorCooldowns.size > 100) persistedErrorCooldowns.delete(persistedErrorCooldowns.keys().next().value);
+
+  void fetch(url + '/rest/v1/interaction_logs', {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: 'Bearer ' + key,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal'
+    },
+    body: JSON.stringify({
+      platform: 'qq',
+      event_type: 'system_error',
+      trigger_keyword: String(category).slice(0, 80),
+      metadata: { category, message, recordedAt: new Date(now).toISOString() }
+    }),
+    signal: AbortSignal.timeout(5000)
+  }).catch(() => {
+    // Railway logs remain the fallback if the database itself is unavailable.
+  });
 }
 
 export function incrementMetric(name, amount = 1) {
@@ -38,10 +70,12 @@ export function recordMonitorError(category, error, logger, context = {}) {
   if (category === 'ai') metrics.aiFailures += 1;
   else if (category === 'command') metrics.commandFailures += 1;
   else if (category === 'handler') metrics.handlerFailures += 1;
+  const message = safeMessage(error);
   metrics.lastErrorAt = new Date().toISOString();
   metrics.lastErrorCategory = category;
-  metrics.lastErrorMessage = safeMessage(error);
-  logger?.error({ category, error: metrics.lastErrorMessage, ...context }, 'Bot operation failed');
+  metrics.lastErrorMessage = message;
+  logger?.error({ category, error: message, ...context }, 'Bot operation failed');
+  persistErrorEvent(category, message);
 }
 
 export function getMonitorSnapshot(persistence = null) {

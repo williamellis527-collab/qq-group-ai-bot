@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
+import sharp from 'sharp';
+import { readFile } from 'node:fs/promises';
+import { createGrassGif } from '../src/grass-gif.js';
+
+let server;
+let avatarUrl;
+let avatarPng;
+
+before(async () => {
+  avatarPng = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: '#d9b7f5' }
+  }).png().toBuffer();
+  server = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'image/png' });
+    response.end(avatarPng);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  avatarUrl = `http://127.0.0.1:${server.address().port}/avatar.png`;
+});
+
+after(async () => {
+  if (server) await new Promise(resolve => server.close(resolve));
+});
+
+test('creates a looping six-frame GIF from two avatar URLs', async () => {
+  const generated = await createGrassGif({
+    targetAvatarUrl: avatarUrl,
+    senderAvatarUrl: avatarUrl
+  });
+  try {
+    const bytes = await readFile(generated.outputPath);
+    assert.equal(bytes.subarray(0, 6).toString('ascii'), 'GIF89a');
+    const metadata = await sharp(bytes, { animated: true }).metadata();
+    assert.equal(metadata.format, 'gif');
+    assert.equal(metadata.pages, 6);
+    assert.equal(metadata.width, 480);
+    assert.equal(metadata.pageHeight, 480);
+  } finally {
+    await generated.cleanup();
+  }
+});

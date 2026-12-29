@@ -4,18 +4,18 @@
   "private": true,
   "description": "QQ official open platform AI group bot with persistent memory and group chat features.",
   "type": "module",
-  "engines": {
-    "node": ">=20"
-  },
+  "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "check": "node --check src/index.js && node --check src/persistent-store.js && node --check src/health-monitor.js && node --check src/bot.js && node --check src/chinese-memes.js && node --check src/stickers.js && node --check src/menu.js && node --check src/rpg.js && node --check src/rpg-card.js"
+    "test": "node --test",
+    "check": "node --check src/index.js && node --check src/persistent-store.js && node --check src/health-monitor.js && node --check src/bot.js && node --check src/chinese-memes.js && node --check src/stickers.js && node --check src/menu.js && node --check src/rpg.js && node --check src/rpg-card.js && node --check src/grass-gif.js"
   },
   "dependencies": {
     "@tencent-connect/qqbot-nodejs": "^1.1.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "gifenc": "^1.0.3",
     "pino": "^9.6.0",
     "sharp": "^0.34.3"
   }

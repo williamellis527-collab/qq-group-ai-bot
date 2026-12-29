@@ -4,6 +4,7 @@ import { handleRpgCommand, rpgPlayers } from './rpg.js';
 import { renderRpgCard } from './rpg-card.js';
 import { randomInt, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
+import { createGrassGif } from './grass-gif.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
 import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanation, getChineseMemeLibrarySummary } from './chinese-memes.js';
 import { rankRelevantMemories, classifyMemory, isSensitiveMemory } from './semantic-memory.js';
@@ -594,6 +595,38 @@ export function createBot({ client, logger }) {
       }
 
       const now = Date.now();
+
+      // A single human @ + the exact word 草 triggers the avatar-based animated reaction.
+      if (kind === 'group' && groupOpenid && userId && !senderIsBot && /^草[！!。~～]*$/.test(text)) {
+        const groupMembers = seenGroupMembers.get(groupOpenid);
+        const mentionedIds = [...new Set(mentions
+          .filter(mention => mention && mention.is_you !== true)
+          .map(mention => String(mention.member_openid || mention.user_openid || mention.id || mention.openid || ''))
+          .filter(id => id && id !== String(userId) && groupMembers?.has(id)))];
+        if (mentionedIds.length === 1) {
+          const targetMember = groupMembers.get(mentionedIds[0]);
+          const senderMember = groupMembers.get(String(userId));
+          const targetAvatarUrl = targetMember?.avatarUrl;
+          const senderAvatarUrl = avatarUrl || senderMember?.avatarUrl;
+          if (!targetAvatarUrl || !senderAvatarUrl) {
+            return reply(target, '想生成这张草人动图，还需要双方的真实头像资料哦。请让缺少头像的那位群友在本群发一条消息，等我记录到头像后再试一次。');
+          }
+          let generated;
+          try {
+            generated = await createGrassGif({ targetAvatarUrl, senderAvatarUrl });
+            await client.sendImage(target, { localPath: generated.outputPath }, {
+              content: `🌱 ${targetMember.displayName} 被 ${displayName || '群友'} 草了！`
+            });
+            incrementMetric('repliesSent');
+            return;
+          } catch (err) {
+            logger.warn({ err }, 'Could not create or send the grass reaction GIF');
+            return reply(target, '呜……这次动图合成失败了，稍后再试一次吧。');
+          } finally {
+            await generated?.cleanup?.().catch(err => logger.warn({ err }, 'Could not clean up temporary grass GIF'));
+          }
+        }
+      }
 
       if (kind === 'group' && groupOpenid && userId && !senderIsBot && isGroupModerationEnabled(groupOpenid)) {
         const spamReason = checkGroupSpam(groupOpenid, userId, text, now);

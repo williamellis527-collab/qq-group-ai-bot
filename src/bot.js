@@ -676,7 +676,7 @@ export function createBot({ client, logger }) {
             case '我的身份': {
               if (kind !== 'c2c') return reply(target, '为了保护你的身份信息，请私聊我发送「我的身份」，不要在群里查询哦。');
               if (!userId) return reply(target, '暂时无法识别你的 QQ 用户 OpenID，请稍后再试。');
-              return reply(target, `🔐 你的 QQ 用户 OpenID：\\n${userId}\\n\\n这是用于识别你本人身份的标识，请不要发到群里。把它发给机器人维护者确认后，才能加入管理员名单。`);
+              return reply(target, `🔐 你的 QQ 用户 OpenID：\n${userId}\n\n这是用于识别你本人身份的标识，请不要发到群里。把它发给机器人维护者确认后，才能加入管理员名单。`);
             }
             case '系统状态': {
               if (!isAdmin(userId)) return reply(target, '只有机器人管理员可以查看系统状态。');

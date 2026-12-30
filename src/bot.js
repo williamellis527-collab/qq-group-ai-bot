@@ -5,6 +5,7 @@ import { renderRpgCard } from './rpg-card.js';
 import { randomInt, createHash } from 'node:crypto';
 import { findSticker, randomSticker } from './stickers.js';
 import { createGrassGif } from './grass-gif.js';
+import { createGrassMp4 } from './grass-video.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
 import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanation, getChineseMemeLibrarySummary } from './chinese-memes.js';
 import { rankRelevantMemories, classifyMemory, isSensitiveMemory } from './semantic-memory.js';
@@ -595,6 +596,42 @@ export function createBot({ client, logger }) {
       }
 
       const now = Date.now();
+
+      // Admin-only comparison path: send the same generated reaction as an MP4 video.
+      // The normal GIF command remains unchanged until QQ client behavior is verified.
+      if (kind === 'group' && groupOpenid && userId && !senderIsBot && /^草视频测试[！!。~～]*$/.test(text)) {
+        if (!isAdmin(userId)) return reply(target, '这个对照测试暂时只开放给机器人管理员哦。');
+        const groupMembers = seenGroupMembers.get(groupOpenid);
+        const mentionedIds = [...new Set(mentions
+          .filter(mention => mention && mention.is_you !== true)
+          .map(mention => String(mention.member_openid || mention.user_openid || mention.id || mention.openid || ''))
+          .filter(id => id && id !== String(userId) && groupMembers?.has(id)))];
+        if (mentionedIds.length !== 1) {
+          return reply(target, '请这样测试：@一位已被我记录过的群友 草视频测试。');
+        }
+        const targetMember = groupMembers.get(mentionedIds[0]);
+        const senderMember = groupMembers.get(String(userId));
+        const targetAvatarUrl = targetMember?.avatarUrl;
+        const senderAvatarUrl = avatarUrl || senderMember?.avatarUrl;
+        if (!targetAvatarUrl || !senderAvatarUrl) {
+          return reply(target, '生成视频测试需要双方的真实头像资料哦，请先让缺少头像的群友在本群发一条消息。');
+        }
+        let generated;
+        let video;
+        try {
+          generated = await createGrassGif({ targetAvatarUrl, senderAvatarUrl });
+          video = await createGrassMp4(generated.outputPath);
+          await client.sendVideo(target, { localPath: video.outputPath }, { content: '草互动 MP4 对照测试（与 GIF 画面相同）' });
+          incrementMetric('repliesSent');
+          return;
+        } catch (err) {
+          logger.warn({ err }, 'Could not create or send the grass reaction MP4 test');
+          return reply(target, '视频版对照测试失败了；原来的 GIF 功能没有改动。稍后查看运行日志再处理。');
+        } finally {
+          await video?.cleanup?.().catch(err => logger.warn({ err }, 'Could not clean up temporary grass MP4'));
+          await generated?.cleanup?.().catch(err => logger.warn({ err }, 'Could not clean up temporary grass GIF'));
+        }
+      }
 
       // A single human @ + the exact word 草 triggers the avatar-based animated reaction.
       if (kind === 'group' && groupOpenid && userId && !senderIsBot && /^草[！!。~～]*$/.test(text)) {

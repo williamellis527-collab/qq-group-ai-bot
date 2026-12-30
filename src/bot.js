@@ -633,6 +633,48 @@ export function createBot({ client, logger }) {
         }
       }
 
+      // Admin-only comparison path: ask QQ's media upload endpoint to send the video directly.
+      // This intentionally uses srv_send_msg=true, unlike sendVideo()'s two-step default path.
+      if (kind === 'group' && groupOpenid && userId && !senderIsBot && /^草视频直发测试[！!。~～]*$/.test(text)) {
+        if (!isAdmin(userId)) return reply(target, '这个直发对照测试暂时只开放给机器人管理员哦。');
+        const groupMembers = seenGroupMembers.get(groupOpenid);
+        const mentionedIds = [...new Set(mentions
+          .filter(mention => mention && mention.is_you !== true)
+          .map(mention => String(mention.member_openid || mention.user_openid || mention.id || mention.openid || ''))
+          .filter(id => id && id !== String(userId) && groupMembers?.has(id)))];
+        if (mentionedIds.length !== 1) {
+          return reply(target, '请这样测试：@一位已被我记录过的群友 草视频直发测试。');
+        }
+        const targetMember = groupMembers.get(mentionedIds[0]);
+        const senderMember = groupMembers.get(String(userId));
+        const targetAvatarUrl = targetMember?.avatarUrl;
+        const senderAvatarUrl = avatarUrl || senderMember?.avatarUrl;
+        if (!targetAvatarUrl || !senderAvatarUrl) {
+          return reply(target, '生成视频测试需要双方的真实头像资料哦，请先让缺少头像的群友在本群发一条消息。');
+        }
+        let generated;
+        let video;
+        try {
+          generated = await createGrassGif({ targetAvatarUrl, senderAvatarUrl });
+          video = await createGrassMp4(generated.outputPath);
+          const result = await client.uploadMedia({
+            target,
+            fileType: 2,
+            localPath: video.outputPath,
+            srvSendMsg: true,
+          });
+          logger.info({ mediaType: 'video', sendMode: 'server-direct', hasMessageId: Boolean(result?.id) }, 'Sent grass MP4 through QQ server-direct media path');
+          incrementMetric('repliesSent');
+          return;
+        } catch (err) {
+          logger.warn({ err }, 'Could not create or send the server-direct grass MP4 test');
+          return reply(target, '服务端直发视频测试失败了；原来的 GIF 和 MP4 测试功能没有改动。');
+        } finally {
+          await video?.cleanup?.().catch(err => logger.warn({ err }, 'Could not clean up temporary grass MP4'));
+          await generated?.cleanup?.().catch(err => logger.warn({ err }, 'Could not clean up temporary grass GIF'));
+        }
+      }
+
       // A single human @ + the exact word 草 triggers the avatar-based animated reaction.
       if (kind === 'group' && groupOpenid && userId && !senderIsBot && /^草[！!。~～]*$/.test(text)) {
         const groupMembers = seenGroupMembers.get(groupOpenid);

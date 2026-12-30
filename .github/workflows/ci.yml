@@ -13,6 +13,8 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - name: Install FFmpeg for video conversion test
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm run check
       - run: npm test
       - name: Upload grass GIF visual check

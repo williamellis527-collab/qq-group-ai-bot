@@ -17,9 +17,9 @@ export async function createGrassMp4(gifPath) {
     await execFileAsync('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-y', '-i', gifPath,
       '-an', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
-      '-fps_mode', 'vfr', '-c:v', 'libx264', '-preset', 'veryfast',
+      '-fps_mode', 'vfr', '-c:v', 'libx264', '-preset', 'ultrafast',
       '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outputPath
-    ], { timeout: 30000, maxBuffer: 1024 * 1024 });
+    ], { timeout: 120000, maxBuffer: 1024 * 1024 });
     const info = await stat(outputPath);
     const bytes = await readFile(outputPath);
     if (info.size < 1024 || bytes.subarray(4, 8).toString('ascii') !== 'ftyp') {

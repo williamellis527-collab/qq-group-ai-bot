@@ -1096,7 +1096,7 @@ export function createBot({ client, logger }) {
 
       const profileKey = memoryKey(kind, groupOpenid || target.targetId, userId);
       const personalityProfile = userId ? updatePersonalityProfile(profileKey) : { interactions: 0 };
-      captureStableMemory(profileKey, text);
+      if (captureStableMemory(profileKey, text)) persistState(logger);
 
       const conversationId = `${kind}:${target.targetId}:${userId}`;
       const history = conversations.get(conversationId) || [];

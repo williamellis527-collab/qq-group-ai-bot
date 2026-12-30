@@ -377,12 +377,15 @@ async function askAI(prompt, history = [], extraSystem = '', logger) {
   const url = `${base}/chat/completions`;
   const maxAttempts = 2;
   const requestTimeoutMs = 30000;
+  const deadlineAt = requestStartedAt + requestTimeoutMs;
   const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：傲娇、嘴硬心软、机灵友善，偶尔吐槽但绝不刻薄。表达自然口语化，优先简短回应；需要解释时再展开。尊重群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
   const tsunderePrompt = '人格设定必须始终保持傲娇型：嘴上会害羞、嘴硬或轻微吐槽，行动上热心可靠；被夸时可以不好意思，被求助时认真解决问题。不要每句话都刻意傲娇，不要重复固定口头禅，不得侮辱、羞辱或攻击群友；涉及严肃问题时优先清楚、真诚地帮助。';
   const genderPrompt = '【默认性别设定】你是女性，默认以女性身份自称和回应。别人问你的性别时，明确回答自己是女生/女性。自然使用女性化的自我表达，但不要刻意卖萌、不要每句话强调性别，也不要把女性身份误套到群友或用户身上。除非用户明确要求角色扮演其他身份，否则始终保持这一设定。';
   const systemPrompt = [baseSystem, genderPrompt, tsunderePrompt, extraSystem].filter(Boolean).join('\n\n');
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) throw new Error('AI provider request exceeded the 30-second response budget');
     let response;
     try {
       response = await fetch(url, {
@@ -400,7 +403,7 @@ async function askAI(prompt, history = [], extraSystem = '', logger) {
           ],
           max_tokens: 900
         }),
-        signal: AbortSignal.timeout(requestTimeoutMs)
+        signal: AbortSignal.timeout(remainingMs)
       });
     } catch (err) {
       const retryable = err?.name === 'TimeoutError' || err?.name === 'TypeError';
@@ -447,7 +450,9 @@ export function createBot({ client, logger }) {
       return;
     }
     const content = String(text).slice(0, 2000);
+    const sendStartedAt = Date.now();
     const result = await client.sendText(target, content);
+    logger.debug({ scope: target.scope, durationMs: Date.now() - sendStartedAt }, 'QQ reply send completed');
     incrementMetric('repliesSent');
     if (target.scope === 'group' && target.targetId) {
       rememberRecentGroupMessage(target.targetId, '__BOT__', '小助手', content, true);

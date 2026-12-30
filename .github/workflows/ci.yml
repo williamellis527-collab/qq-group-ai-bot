@@ -13,8 +13,12 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - name: Install FFmpeg for video conversion test
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm run check
       - run: npm test
+      - name: Build production image with FFmpeg
+        run: docker build -t qq-group-ai-bot-ci .
       - name: Upload grass GIF visual check
         if: always()
         uses: actions/upload-artifact@v4

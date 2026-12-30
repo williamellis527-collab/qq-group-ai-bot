@@ -366,7 +366,8 @@ function isCreatorQuestion(input) {
   ].some(pattern => pattern.test(value));
 }
 
-async function askAI(prompt, history = [], extraSystem = '') {
+async function askAI(prompt, history = [], extraSystem = '', logger) {
+  const requestStartedAt = Date.now();
   incrementMetric('aiRequests');
   try {
   const key = process.env.AI_API_KEY;
@@ -374,7 +375,8 @@ async function askAI(prompt, history = [], extraSystem = '') {
   const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
   const url = `${base}/chat/completions`;
-  const maxAttempts = 3;
+  const maxAttempts = Math.min(2, Math.max(1, Math.trunc(Number(process.env.AI_MAX_ATTEMPTS || 2))));
+  const requestTimeoutMs = Math.min(45000, Math.max(10000, Math.trunc(Number(process.env.AI_REQUEST_TIMEOUT_MS || 30000))));
   const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：傲娇、嘴硬心软、机灵友善，偶尔吐槽但绝不刻薄。表达自然口语化，优先简短回应；需要解释时再展开。尊重群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
   const tsunderePrompt = '人格设定必须始终保持傲娇型：嘴上会害羞、嘴硬或轻微吐槽，行动上热心可靠；被夸时可以不好意思，被求助时认真解决问题。不要每句话都刻意傲娇，不要重复固定口头禅，不得侮辱、羞辱或攻击群友；涉及严肃问题时优先清楚、真诚地帮助。';
   const genderPrompt = '【默认性别设定】你是女性，默认以女性身份自称和回应。别人问你的性别时，明确回答自己是女生/女性。自然使用女性化的自我表达，但不要刻意卖萌、不要每句话强调性别，也不要把女性身份误套到群友或用户身上。除非用户明确要求角色扮演其他身份，否则始终保持这一设定。';
@@ -398,19 +400,20 @@ async function askAI(prompt, history = [], extraSystem = '') {
           ],
           max_tokens: 900
         }),
-        signal: AbortSignal.timeout(90000)
+        signal: AbortSignal.timeout(requestTimeoutMs)
       });
     } catch (err) {
       const retryable = err?.name === 'TimeoutError' || err?.name === 'TypeError';
       if (!retryable || attempt === maxAttempts) throw err;
-      const delay = 1000 * (2 ** (attempt - 1)) + randomInt(0, 500);
+      const delay = 300 * (2 ** (attempt - 1)) + randomInt(0, 200);
       await new Promise(resolve => setTimeout(resolve, delay));
       continue;
     }
 
     if (response.ok) {
       const data = await response.json();
-        incrementMetric('aiSuccesses');
+      incrementMetric('aiSuccesses');
+      logger?.info({ durationMs: Date.now() - requestStartedAt, attempt, model }, 'AI provider response completed');
       return data.choices?.[0]?.message?.content?.trim() || '这次没有生成有效回答，请稍后再试。';
     }
 
@@ -423,9 +426,9 @@ async function askAI(prompt, history = [], extraSystem = '') {
 
     const retryAfter = Number(response.headers.get('retry-after'));
     const serverDelay = Number.isFinite(retryAfter) && retryAfter > 0
-      ? Math.min(retryAfter * 1000, 8000)
+      ? Math.min(retryAfter * 1000, 3000)
       : 0;
-    const backoff = 1000 * (2 ** (attempt - 1));
+    const backoff = 300 * attempt;
     const delay = Math.max(serverDelay, backoff) + randomInt(0, 500);
     await new Promise(resolve => setTimeout(resolve, delay));
   }
@@ -466,12 +469,16 @@ export function createBot({ client, logger }) {
     const safeAvatar = typeof avatarUrl === 'string' && /^https?:\/\//i.test(avatarUrl)
       ? avatarUrl
       : undefined;
+    const changed = !previous || Boolean(
+      (name && name !== previous.displayName) ||
+      (safeAvatar && safeAvatar !== previous.avatarUrl)
+    );
     members.set(id, {
       displayName: name || previous?.displayName || '群友（昵称暂不可见）',
       avatarUrl: safeAvatar || previous?.avatarUrl,
       seenAt: Date.now()
     });
-    return { memberCount: members.size, added: !previous, member: members.get(id) };
+    return { memberCount: members.size, added: !previous, changed, member: members.get(id) };
   }
 
   return {
@@ -558,11 +565,12 @@ export function createBot({ client, logger }) {
         ? rememberGroupMember(groupOpenid, userId, displayName, avatarUrl)
         : null;
       if (kind === 'group' && !senderIsBot) {
-        if (memberRecord?.member && groupOpenid && userId) {
-          const durable = await saveSeenGroupMember(groupOpenid, userId, memberRecord.member, logger);
-          if (!durable) {
-            logger.warn({ rawEventType, hasSenderId: true }, 'Seen-member direct persistence failed; retaining snapshot fallback');
-          }
+        // Do not hold up a chat reply on a Supabase round trip. Persist only new or
+        // changed member profiles; ordinary messages still refresh the in-memory seenAt.
+        if (memberRecord?.changed && groupOpenid && userId) {
+          void saveSeenGroupMember(groupOpenid, userId, memberRecord.member, logger).then(durable => {
+            if (!durable) logger.warn({ rawEventType, hasSenderId: true }, 'Seen-member direct persistence failed; retaining snapshot fallback');
+          }).catch(error => logger.warn({ error }, 'Background seen-member persistence failed'));
         }
         rememberRecentGroupMessage(groupOpenid, userId, displayName, text);
         recordGroupActivity(groupOpenid, userId);
@@ -1068,7 +1076,7 @@ export function createBot({ client, logger }) {
             }
             case 'ai': {
               if (!arg.trim()) return reply(target, '请在 /ai 后面输入问题。');
-              return reply(target, await askAI(arg));
+              return reply(target, await askAI(arg, [], '', logger));
             }
             case 'welcome':
               if (!isAdmin(userId)) return reply(target, '只有机器人管理员可以使用此指令。');
@@ -1084,7 +1092,6 @@ export function createBot({ client, logger }) {
       const profileKey = memoryKey(kind, groupOpenid || target.targetId, userId);
       const personalityProfile = userId ? updatePersonalityProfile(profileKey) : { interactions: 0 };
       captureStableMemory(profileKey, text);
-      persistState(logger);
 
       const conversationId = `${kind}:${target.targetId}:${userId}`;
       const history = conversations.get(conversationId) || [];
@@ -1169,7 +1176,7 @@ export function createBot({ client, logger }) {
           : '';
         const compactMemoryContext = memoryContext.slice(0, 1000);
         const answer = await askAI(text, history, [groupSystem, groupRuleContext, compactMemoryContext, familiarityContext, nicknameContext, moodContext, getChineseMemeContext(text),
-          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'));
+          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'), logger);
         if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
           logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');
           return;
@@ -1193,10 +1200,11 @@ export function createBot({ client, logger }) {
         while (lastConversationActivity.size > MAX_CONVERSATIONS) {
           lastConversationActivity.delete(lastConversationActivity.keys().next().value);
         }
-        persistState(logger);
+        if (kind !== 'group') persistState(logger);
         return reply(target, answer);
       } catch (err) {
-        logger.error({ err, kind }, 'AI reply failed');
+        logger.error({ err, kind, durationMs: Date.now() - requestStartedAt }, 'AI reply failed');
+        if (kind !== 'group') persistState(logger);
         return reply(target, '我收到你的消息了，但 AI 服务暂时繁忙或连接超时。请稍后再 @ 我试一次。');
       }
     }

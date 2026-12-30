@@ -375,8 +375,8 @@ async function askAI(prompt, history = [], extraSystem = '', logger) {
   const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
   const url = `${base}/chat/completions`;
-  const maxAttempts = Math.min(2, Math.max(1, Math.trunc(Number(process.env.AI_MAX_ATTEMPTS || 2))));
-  const requestTimeoutMs = Math.min(45000, Math.max(10000, Math.trunc(Number(process.env.AI_REQUEST_TIMEOUT_MS || 30000))));
+  const maxAttempts = 2;
+  const requestTimeoutMs = 30000;
   const baseSystem = process.env.AI_SYSTEM_PROMPT || '你是本 QQ 群的专属 AI 群友，名字叫「小助手」。性格：傲娇、嘴硬心软、机灵友善，偶尔吐槽但绝不刻薄。表达自然口语化，优先简短回应；需要解释时再展开。尊重群友，不偏袒、不挑衅、不参与人身攻击。被问到创造者或主人时，遵循机器人的群主设定。涉及事实、游戏版本和数值时不确定就说明，不编造。';
   const tsunderePrompt = '人格设定必须始终保持傲娇型：嘴上会害羞、嘴硬或轻微吐槽，行动上热心可靠；被夸时可以不好意思，被求助时认真解决问题。不要每句话都刻意傲娇，不要重复固定口头禅，不得侮辱、羞辱或攻击群友；涉及严肃问题时优先清楚、真诚地帮助。';
   const genderPrompt = '【默认性别设定】你是女性，默认以女性身份自称和回应。别人问你的性别时，明确回答自己是女生/女性。自然使用女性化的自我表达，但不要刻意卖萌、不要每句话强调性别，也不要把女性身份误套到群友或用户身上。除非用户明确要求角色扮演其他身份，否则始终保持这一设定。';

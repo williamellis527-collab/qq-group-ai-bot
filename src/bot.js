@@ -9,6 +9,7 @@ import { createGrassMp4 } from './grass-video.js';
 import { renderMenuImage, menuHelpText } from './menu.js';
 import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanation, getChineseMemeLibrarySummary } from './chinese-memes.js';
 import { rankRelevantMemories, classifyMemory, isSensitiveMemory } from './semantic-memory.js';
+import { getImageAttachments, prepareMessageImages } from './image-understanding.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -366,7 +367,7 @@ function isCreatorQuestion(input) {
   ].some(pattern => pattern.test(value));
 }
 
-async function askAI(prompt, history = [], extraSystem = '', logger) {
+async function askAI(prompt, history = [], extraSystem = '', logger, imageInputs = []) {
   const requestStartedAt = Date.now();
   incrementMetric('aiRequests');
   try {
@@ -399,7 +400,9 @@ async function askAI(prompt, history = [], extraSystem = '', logger) {
               role: item.role === 'assistant' ? 'assistant' : 'user',
               content: String(item.content || '').slice(0, 1200)
             })),
-            { role: 'user', content: String(prompt).slice(0, 2400) }
+            { role: 'user', content: imageInputs.length
+              ? [{ type: 'text', text: String(prompt || '请分析我发送的图片，并结合上下文回答。').slice(0, 2400) }, ...imageInputs]
+              : String(prompt).slice(0, 2400) }
           ],
           max_tokens: 900
         }),
@@ -561,6 +564,7 @@ export function createBot({ client, logger }) {
       const originalContent = String(message.content ?? raw.content ?? '');
       const text = originalContent.replace(/<@!?[^>]+>\s*/g, '').trim();
       const hasOtherUserMention = kind === 'group' && mentions.some(mention => mention?.is_you !== true);
+      const inboundImageAttachments = getImageAttachments(message, raw);
 
       await hydrateState(logger);
       incrementMetric('messagesReceived');
@@ -577,7 +581,7 @@ export function createBot({ client, logger }) {
             if (!durable) logger.warn({ rawEventType, hasSenderId: true }, 'Seen-member direct persistence failed; retaining snapshot fallback');
           }).catch(error => logger.warn({ error }, 'Background seen-member persistence failed'));
         }
-        rememberRecentGroupMessage(groupOpenid, userId, displayName, text);
+        rememberRecentGroupMessage(groupOpenid, userId, displayName, text || (inboundImageAttachments.length ? '[发送了图片]' : ''));
         recordGroupActivity(groupOpenid, userId);
         persistState(logger);
       }
@@ -600,8 +604,18 @@ export function createBot({ client, logger }) {
         newGroupMember: memberRecord?.added
       }, 'Inbound QQ message');
 
+      // Download QQ image attachments before deciding whether this is a text-only message.
+      let imageInputs = [];
+      if (inboundImageAttachments.length) {
+        const prepared = await prepareMessageImages(message, raw, logger);
+        imageInputs = prepared.images;
+        if (!imageInputs.length) {
+          return reply(target, '我收到你发的图片了，但暂时没能读取图片内容。请稍后重新发送原图（支持 JPG、PNG、WebP、GIF，单张不超过 8 MB）。');
+        }
+      }
+
       // A group @ with no text is still a valid request; acknowledge it.
-      if (!text) {
+      if (!text && !imageInputs.length) {
         if (kind === 'group' && isBotMentioned) {
           return reply(target, '我在呢！有什么事尽管说～');
         }
@@ -1145,7 +1159,7 @@ export function createBot({ client, logger }) {
         // must pass a candidate filter and a semantic addressee check.
         if (!isBotMentioned) {
           if (hasOtherUserMention || process.env.GROUP_AI_REPLY === 'false' ||
-              !shouldAutoReplyInGroup(text, { contextualFollowup: isContextualFollowup })) return;
+              (!imageInputs.length && !shouldAutoReplyInGroup(text, { contextualFollowup: isContextualFollowup }))) return;
           autoReplyGroupKey = String(groupOpenid || target.targetId);
           const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
           const userCooldownMs = Math.max(10000, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 60000));
@@ -1198,7 +1212,7 @@ export function createBot({ client, logger }) {
         }
         const nextHistory = [
           ...history,
-          { role: 'user', content: text.slice(0, 1600) },
+          { role: 'user', content: `${text.slice(0, 1400)}${imageInputs.length ? ` [附带${imageInputs.length}张图片]` : ''}`.slice(0, 1600) },
           { role: 'assistant', content: answer.slice(0, 1600) }
         ].slice(-MAX_HISTORY_MESSAGES);
         if (!conversations.has(conversationId) && conversations.size >= MAX_CONVERSATIONS) {

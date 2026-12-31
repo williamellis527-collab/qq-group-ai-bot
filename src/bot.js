@@ -565,6 +565,7 @@ export function createBot({ client, logger }) {
       const text = originalContent.replace(/<@!?[^>]+>\s*/g, '').trim();
       const hasOtherUserMention = kind === 'group' && mentions.some(mention => mention?.is_you !== true);
       const inboundImageAttachments = getImageAttachments(message, raw);
+      const imageIntent = /(图片|照片|图中|这张图|上面|下面|识别|看看|分析|生成|读一下|描述|截图)/.test(text);
 
       await hydrateState(logger);
       incrementMetric('messagesReceived');
@@ -1159,7 +1160,7 @@ export function createBot({ client, logger }) {
         // must pass a candidate filter and a semantic addressee check.
         if (!isBotMentioned) {
           if (hasOtherUserMention || process.env.GROUP_AI_REPLY === 'false' ||
-              (!imageInputs.length && !shouldAutoReplyInGroup(text, { contextualFollowup: isContextualFollowup }))) return;
+              (!imageIntent && !shouldAutoReplyInGroup(text, { contextualFollowup: isContextualFollowup }))) return;
           autoReplyGroupKey = String(groupOpenid || target.targetId);
           const groupCooldownMs = Math.max(10000, Number(process.env.GROUP_AUTO_REPLY_COOLDOWN_MS || 30000));
           const userCooldownMs = Math.max(10000, Number(process.env.GROUP_USER_AUTO_REPLY_COOLDOWN_MS || 60000));

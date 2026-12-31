@@ -9,7 +9,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/persistent-store.js && node --check src/health-monitor.js && node --check src/bot.js && node --check src/chinese-memes.js && node --check src/stickers.js && node --check src/menu.js && node --check src/rpg.js && node --check src/rpg-card.js && node --check src/grass-gif.js"
+    "check": "node --check src/index.js && node --check src/persistent-store.js && node --check src/health-monitor.js && node --check src/bot.js && node --check src/image-understanding.js && node --check src/chinese-memes.js && node --check src/stickers.js && node --check src/menu.js && node --check src/rpg.js && node --check src/rpg-card.js && node --check src/grass-gif.js"
   },
   "dependencies": {
     "@tencent-connect/qqbot-nodejs": "^1.1.0",

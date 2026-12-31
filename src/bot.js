@@ -1180,8 +1180,12 @@ export function createBot({ client, logger }) {
           ? `【管理员设置的本群规则】${groupRules.get(groupOpenid)}。回复时请遵守这些规则；不要声称自己能自动禁言、踢人或删除消息。`
           : '';
         const compactMemoryContext = memoryContext.slice(0, 1000);
-        const answer = await askAI(text, history, [groupSystem, groupRuleContext, compactMemoryContext, familiarityContext, nicknameContext, moodContext, getChineseMemeContext(text),
-          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'), logger);
+        const imageNote = imageInputs.length && inboundImageAttachments.length > imageInputs.length
+          ? `【图片附件】已成功读取 ${imageInputs.length} 张图片，另有 ${inboundImageAttachments.length - imageInputs.length} 张未能加载。请只根据实际收到的图片作答。`
+          : '';
+        const prompt = text || (imageInputs.length ? '请分析我发送的图片，并结合上下文回答。' : '');
+        const answer = await askAI(prompt, history, [groupSystem, groupRuleContext, compactMemoryContext, familiarityContext, nicknameContext, moodContext, imageNote, getChineseMemeContext(text),
+          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'), logger, imageInputs);
         if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
           logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');
           return;

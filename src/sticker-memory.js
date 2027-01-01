@@ -60,8 +60,9 @@ async function findExisting(groupId, sha256) {
   return rows[0] || null;
 }
 async function countToday(groupId) {
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const date = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+  const start = new Date(Date.UTC(Number(date.year), Number(date.month) - 1, Number(date.day)) - 8 * 60 * 60 * 1000);
   const query = new URLSearchParams({
     select: 'id', platform: 'eq.qq', group_id: 'eq.' + groupId,
     created_at: 'gte.' + start.toISOString(), limit: '1000'
@@ -203,10 +204,14 @@ export async function deleteStickerMemory(groupId, id) {
   return true;
 }
 export async function markStickerUsed(id) {
-  const query = new URLSearchParams({ id: 'eq.' + id });
-  await rest('/rest/v1/sticker_memory?' + query, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-    body: JSON.stringify({ use_count: 1, last_used_at: new Date().toISOString() })
+  const query = new URLSearchParams({ select: 'use_count' });
+  const read = await rest('/rest/v1/sticker_memory?id=eq.' + encodeURIComponent(id) + '&' + query);
+  if (!read.ok) return;
+  const rows = await read.json();
+  const next = Number(rows[0]?.use_count || 0) + 1;
+  const update = new URLSearchParams({ id: 'eq.' + id });
+  await rest('/rest/v1/sticker_memory?' + update, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ use_count: next, last_used_at: new Date().toISOString() })
   });
 }

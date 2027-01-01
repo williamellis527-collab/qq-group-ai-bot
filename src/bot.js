@@ -617,7 +617,7 @@ export function createBot({ client, logger }) {
       }
 
       // Archive likely group stickers in the background; duplicate hashes are checked before AI vision.
-      const manualStickerSave = /^\\/?收藏表情包(?:\\s+.*)?$/.test(text);
+      const manualStickerSave = text.startsWith('/收藏表情包') || text.startsWith('收藏表情包');
       if (kind === 'group' && groupOpenid && inboundImageAttachments.length && !manualStickerSave) {
         void (async () => {
           for (const attachment of inboundImageAttachments) {
@@ -1097,7 +1097,7 @@ export function createBot({ client, logger }) {
               if (kind !== 'group' || !groupOpenid) return reply(target, '表情包收藏夹需要在群聊中查看哦。');
               const items = await listStickerMemory(groupOpenid, 30);
               if (!items.length) return reply(target, '本群还没有收藏表情包。发一张表情包，或使用「/收藏表情包」手动收藏。');
-              return reply(target, `🗂️ 本群表情包收藏夹（最近 ${items.length} 张）\\n` + items.map((item, index) => `${index + 1}. ${item.category}｜${(item.tags || []).join('、') || '暂无标签'}｜编号 ${item.id}`).join('\\n') + '\\n\\n删除请发送：/删除表情包 完整编号');
+              return reply(target, `🗂️ 本群表情包收藏夹（最近 ${items.length} 张）\n` + items.map((item, index) => `${index + 1}. ${item.category}｜${(item.tags || []).join('、') || '暂无标签'}｜编号 ${item.id}`).join('\n') + '\n\n删除请发送：/删除表情包 完整编号');
             }
             case '删除表情包': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中删除本群收藏的表情包哦。');

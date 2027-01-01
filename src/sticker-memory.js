@@ -59,17 +59,28 @@ async function findExisting(groupId, sha256) {
   const rows = await response.json();
   return rows[0] || null;
 }
-async function countToday(groupId) {
+async function countVisionChecksToday(groupId) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const date = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
   const start = new Date(Date.UTC(Number(date.year), Number(date.month) - 1, Number(date.day)) - 8 * 60 * 60 * 1000);
   const query = new URLSearchParams({
     select: 'id', platform: 'eq.qq', group_id: 'eq.' + groupId,
-    created_at: 'gte.' + start.toISOString(), limit: '1000'
+    event_type: 'eq.sticker_vision_check', occurred_at: 'gte.' + start.toISOString(), limit: '1000'
   });
-  const response = await rest('/rest/v1/sticker_memory?' + query);
-  if (!response.ok) throw new Error('读取今日收藏数量失败：' + response.status);
+  const response = await rest('/rest/v1/interaction_logs?' + query);
+  if (!response.ok) throw new Error('读取今日 AI 识别次数失败：' + response.status);
   return (await response.json()).length;
+}
+async function recordVisionCheck(groupId, memberId, sha256, saved) {
+  const response = await rest('/rest/v1/interaction_logs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      platform: 'qq', group_id: String(groupId), member_id: memberId ? String(memberId) : null,
+      event_type: 'sticker_vision_check', metadata: { sha256, saved: Boolean(saved) }
+    })
+  });
+  if (!response.ok) throw new Error('记录 AI 识别次数失败：' + response.status);
 }
 async function classify(bytes, mimeType) {
   const key = process.env.AI_API_KEY;
@@ -116,13 +127,21 @@ export async function archiveSticker({ groupId, memberId, attachment, manual = f
     const existing = await findExisting(groupId, sha256);
     if (existing) return { saved: false, duplicate: true, item: existing };
     if (!manual) {
-      const count = await countToday(groupId);
+      const count = await countVisionChecksToday(groupId);
       if (count >= DAILY_AUTO_LIMIT) return { saved: false, limitReached: true };
+      const result = await classify(bytes, mimeType);
+      await recordVisionCheck(groupId, memberId, sha256, result.save);
+      if (!result.save) return { saved: false, skipped: true, reason: result.reason || '不是适合收藏的表情包' };
+      return await storeClassifiedSticker({ groupId, memberId, bytes, mimeType, ext, sha256, result, logger });
     }
-    const result = manual
-      ? { save: true, category: '其他', tags: ['群友手动收藏'], reason: '用户主动收藏' }
-      : await classify(bytes, mimeType);
-    if (!result.save) return { saved: false, skipped: true, reason: result.reason || '不是适合收藏的表情包' };
+    const result = { save: true, category: '其他', tags: ['群友手动收藏'], reason: '用户主动收藏' };
+    return await storeClassifiedSticker({ groupId, memberId, bytes, mimeType, ext, sha256, result, logger });
+  } catch (error) {
+    logger?.warn({ error: String(error?.message || error).slice(0, 200) }, 'Sticker memory archive failed');
+    return { saved: false, reason: String(error?.message || error).slice(0, 120) };
+  }
+}
+async function storeClassifiedSticker({ groupId, memberId, bytes, mimeType, ext, sha256, result, logger }) {
     const safeGroup = createHash('sha256').update(String(groupId)).digest('hex').slice(0, 24);
     const objectPath = safeGroup + '/' + sha256 + '.' + ext;
     const upload = await rest('/storage/v1/object/' + BUCKET + '/' + encodePath(objectPath), {
@@ -149,12 +168,8 @@ export async function archiveSticker({ groupId, memberId, attachment, manual = f
       throw new Error('收藏索引写入失败：' + insert.status + ' ' + detail);
     }
     const rows = await insert.json();
-    logger?.info({ groupId, category: result.category, fileSize: bytes.length, manual }, 'Saved sticker to private group memory');
+    logger?.info({ groupId, category: result.category, fileSize: bytes.length }, 'Saved sticker to private group memory');
     return { saved: true, item: rows[0], category: result.category };
-  } catch (error) {
-    logger?.warn({ error: String(error?.message || error).slice(0, 200) }, 'Sticker memory archive failed');
-    return { saved: false, reason: String(error?.message || error).slice(0, 120) };
-  }
 }
 export async function listStickerMemory(groupId, limit = 30) {
   const query = new URLSearchParams({

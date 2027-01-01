@@ -129,8 +129,8 @@ export async function archiveSticker({ groupId, memberId, attachment, manual = f
     if (!manual) {
       const count = await countVisionChecksToday(groupId);
       if (count >= DAILY_AUTO_LIMIT) return { saved: false, limitReached: true };
+      await recordVisionCheck(groupId, memberId, sha256, false);
       const result = await classify(bytes, mimeType);
-      await recordVisionCheck(groupId, memberId, sha256, result.save);
       if (!result.save) return { saved: false, skipped: true, reason: result.reason || '不是适合收藏的表情包' };
       return await storeClassifiedSticker({ groupId, memberId, bytes, mimeType, ext, sha256, result, logger });
     }

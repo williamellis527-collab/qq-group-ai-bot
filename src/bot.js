@@ -507,7 +507,7 @@ export function createBot({ client, logger }) {
       await hydrateState(logger);
       const now = new Date();
       const clock = taipeiClockParts(now);
-      if (Number(clock.hour) < 9) return { sent: 0, reason: 'not_due' };
+      if (Number(clock.hour) < 8) return { sent: 0, reason: 'not_due' };
       const holiday = getTodayHoliday(now);
       if (!holiday) return { sent: 0, reason: 'not_a_holiday' };
       let sent = 0;

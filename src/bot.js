@@ -10,6 +10,7 @@ import { renderMenuImage, menuHelpText } from './menu.js';
 import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanation, getChineseMemeLibrarySummary } from './chinese-memes.js';
 import { rankRelevantMemories, classifyMemory, isSensitiveMemory } from './semantic-memory.js';
 import { getImageAttachments, prepareMessageImages } from './image-understanding.js';
+import { archiveSticker, listStickerMemory, getStickerMemoryImage, pickStickerMemory, deleteStickerMemory, markStickerUsed } from './sticker-memory.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -615,6 +616,18 @@ export function createBot({ client, logger }) {
         }
       }
 
+      // Archive likely group stickers in the background; duplicate hashes are checked before AI vision.
+      const manualStickerSave = /^\\/?收藏表情包(?:\\s+.*)?$/.test(text);
+      if (kind === 'group' && groupOpenid && inboundImageAttachments.length && !manualStickerSave) {
+        void (async () => {
+          for (const attachment of inboundImageAttachments) {
+            const saved = await archiveSticker({ groupId: groupOpenid, memberId: userId, attachment, logger });
+            if (saved.saved) logger.info({ groupId: groupOpenid, category: saved.category }, 'Automatically remembered a group sticker');
+            if (saved.limitReached) break;
+          }
+        })().catch(error => logger.warn({ error }, 'Background sticker-memory processing failed'));
+      }
+
       // A group @ with no text is still a valid request; acknowledge it.
       if (!text && !imageInputs.length) {
         if (kind === 'group' && isBotMentioned) {
@@ -798,7 +811,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|我的身份|系统状态|检测群成员权限|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库)(?:\s+([\s\S]*))?$/i);
+      const command = text.match(/^\/?(help|菜单|功能菜单|ping|coin|roll|8ball|小游戏|猜数字|真心话|大冒险|抽签|签到|积分|排行榜|群规|群规设置|群规清除|群统计|群活跃度|群管状态|群管开关|我的身份|系统状态|检测群成员权限|称呼|我的档案|记住|我的记忆|忘记|记忆开关|记忆状态|ai|welcome|表情包|随机表情包|每日运势|今日运势|运势|创建角色|我的角色|RPG角色卡|RPG职业|RPG帮助|RPG签到|RPG排行榜|梗解释|梗库|收藏表情包|表情包收藏夹|删除表情包)(?:\s+([\s\S]*))?$/i);
       if (command) {
         const [, name, arg = ''] = command;
         try {
@@ -1072,14 +1085,39 @@ export function createBot({ client, logger }) {
               }
               return;
             }
+            case '收藏表情包': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中发送「/收藏表情包」并附带一张图片哦。');
+              if (!inboundImageAttachments.length) return reply(target, '请把「/收藏表情包」和你想保存的图片一起发送。');
+              const saved = await archiveSticker({ groupId: groupOpenid, memberId: userId, attachment: inboundImageAttachments[0], manual: true, logger });
+              if (saved.saved) return reply(target, `💾 已收藏这张表情包！分类：${saved.category}。发送「/表情包收藏夹」可以查看。`);
+              if (saved.duplicate) return reply(target, '这张图片已经在本群收藏夹里啦，不重复保存。');
+              return reply(target, `这次没能收藏成功：${saved.reason || '请稍后重试'}。`);
+            }
+            case '表情包收藏夹': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '表情包收藏夹需要在群聊中查看哦。');
+              const items = await listStickerMemory(groupOpenid, 30);
+              if (!items.length) return reply(target, '本群还没有收藏表情包。发一张表情包，或使用「/收藏表情包」手动收藏。');
+              return reply(target, `🗂️ 本群表情包收藏夹（最近 ${items.length} 张）\\n` + items.map((item, index) => `${index + 1}. ${item.category}｜${(item.tags || []).join('、') || '暂无标签'}｜编号 ${item.id}`).join('\\n') + '\\n\\n删除请发送：/删除表情包 完整编号');
+            }
+            case '删除表情包': {
+              if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中删除本群收藏的表情包哦。');
+              const id = arg.trim();
+              if (!/^[0-9a-f-]{36}$/i.test(id)) return reply(target, '请先发送「/表情包收藏夹」，再复制要删除图片的完整编号。');
+              const deleted = await deleteStickerMemory(groupOpenid, id);
+              return reply(target, deleted ? '🧹 已从本群收藏夹删除这张表情包。' : '没有找到这条收藏记录。');
+            }
             case '表情包':
             case '随机表情包': {
-              const sticker = name.toLowerCase() === '随机表情包' || !arg.trim()
-                ? await randomSticker()
-                : await findSticker(arg.trim());
-              if (!sticker) {
-                return reply(target, '表情包库里还没有匹配的图片哦。把你喜欢的表情包图片发给机器人管理员导入后，就能使用啦！');
+              const category = name.toLowerCase() === '随机表情包' ? '' : arg.trim();
+              const remembered = kind === 'group' && groupOpenid ? await pickStickerMemory(groupOpenid, category) : null;
+              if (remembered) {
+                const url = await getStickerMemoryImage(remembered);
+                await client.sendImage(target, { url });
+                void markStickerUsed(remembered.id).catch(error => logger.warn({ error }, 'Could not update sticker usage'));
+                return;
               }
+              const sticker = !category ? await randomSticker() : await findSticker(category);
+              if (!sticker) return reply(target, '本群收藏夹里还没有匹配的表情包哦。发图让我认识新表情包，或使用「/收藏表情包」手动收藏。');
               await client.sendImage(target, { localPath: sticker.path });
               return;
             }
@@ -1146,6 +1184,18 @@ export function createBot({ client, logger }) {
           const groupKey = String(groupOpenid || target.targetId);
           const lastStickerAt = stickerCooldowns.get(groupKey) || 0;
           if (now - lastStickerAt >= 60000) {
+            const remembered = await pickStickerMemory(groupKey, stickerCategory.category).catch(() => null);
+            if (remembered) {
+              try {
+                const url = await getStickerMemoryImage(remembered);
+                stickerCooldowns.set(groupKey, now);
+                await client.sendImage(target, { url });
+                void markStickerUsed(remembered.id).catch(() => {});
+                return;
+              } catch (error) {
+                logger.warn({ error }, 'Could not send a remembered group sticker; trying local library');
+              }
+            }
             const sticker = await findSticker(stickerCategory.category);
             if (sticker) {
               stickerCooldowns.set(groupKey, now);

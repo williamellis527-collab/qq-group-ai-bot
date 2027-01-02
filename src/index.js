@@ -11,12 +11,16 @@ const app = express();
 const port = Number(process.env.PORT || 3000);
 const abort = new AbortController();
 
-const client = new QQBot({
-  appId: process.env.QQ_APP_ID,
-  appSecret: process.env.QQ_APP_SECRET,
-  logger: console
-});
-const bot = createBot({ client, logger });
+// The SDK throws without credentials, so only build the bot when both are set.
+const hasCredentials = Boolean(process.env.QQ_APP_ID && process.env.QQ_APP_SECRET);
+const client = hasCredentials
+  ? new QQBot({
+    appId: process.env.QQ_APP_ID,
+    appSecret: process.env.QQ_APP_SECRET,
+    logger: console
+  })
+  : null;
+const bot = client && createBot({ client, logger });
 
 function publicHealthSnapshot() {
   const persistence = getPersistenceStatus();
@@ -58,7 +62,7 @@ app.get('/ready', (_req, res) => {
 
 const server = app.listen(port, '0.0.0.0', () => logger.info({ port }, 'Health server listening'));
 
-if (!process.env.QQ_APP_ID || !process.env.QQ_APP_SECRET) {
+if (!hasCredentials) {
   logger.fatal('Missing QQ_APP_ID or QQ_APP_SECRET. Add both in the deployment environment.');
   server.close();
   process.exitCode = 1;

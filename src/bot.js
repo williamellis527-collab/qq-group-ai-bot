@@ -11,6 +11,7 @@ import { findChineseMemeMatches, getChineseMemeContext, getChineseMemeExplanatio
 import { rankRelevantMemories, classifyMemory, isSensitiveMemory } from './semantic-memory.js';
 import { getImageAttachments, prepareMessageImages } from './image-understanding.js';
 import { archiveSticker, listStickerMemory, getStickerMemoryImage, pickStickerMemory, deleteStickerMemory, markStickerUsed } from './sticker-memory.js';
+import { parseStickerExpression } from './sticker-expression.js';
 
 const keywords = [
   { words: ['你好', '在吗', '嗨'], reply: '你好呀！有什么我可以帮你？' },
@@ -1237,7 +1238,8 @@ export function createBot({ client, logger }) {
           : '';
         const prompt = text || (imageInputs.length ? '请分析我发送的图片，并结合上下文回答。' : '');
         const answer = await askAI(prompt, history, [groupSystem, groupRuleContext, compactMemoryContext, familiarityContext, nicknameContext, moodContext, imageNote, getChineseMemeContext(text),
-          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。'].filter(Boolean).join('\n\n'), logger, imageInputs);
+          '【傲娇人格进阶】保持女性身份、嘴硬心软和群主创造者设定。根据互动熟悉度自然调整语气：初识时礼貌友善，熟悉后可以更放松地开玩笑；被夸时可以轻微害羞，遇到求助时认真可靠。允许开心、害羞、委屈、惊讶、认真、温柔等自然情绪变化，但不要每句话都加“哼/才不是”，不要刻薄、羞辱、控制或制造依赖。严肃、危机或安全相关话题优先真诚清晰。',
+          '【自主表情表达】你可以根据自己这次回复呈现的情绪、对话气氛和傲娇人格，自主决定是否附带一张本群已收藏的表情包。不要为了发图而发图：多数时候选择 NONE；只有表情能明显增强表达时才选择一个类别。可选类别仅限：笑、哭、无语、震惊、生气、可爱、疑惑、鼓励。若选择，必须在回复最后另起一行输出且只输出一个机器标记：[[STICKER:类别]]；若不适合发图则输出 [[STICKER:NONE]]。标记不是给群友看的，不能在正文解释标记。不要主动要求收藏或自动保存任何图片。'].filter(Boolean).join('\n\n'), logger, imageInputs);
         if (kind === 'group' && !isBotMentioned && answer.trim() === '__NO_REPLY__') {
           logger.info({ rawEventType, hasOtherUserMention }, 'Skipped group message: semantic addressee check says not for bot');
           return;
@@ -1262,7 +1264,29 @@ export function createBot({ client, logger }) {
           lastConversationActivity.delete(lastConversationActivity.keys().next().value);
         }
         if (kind !== 'group') persistState(logger);
-        return reply(target, answer);
+        const expression = parseStickerExpression(answer);
+        await reply(target, expression.text);
+        if (kind === 'group' && groupOpenid && expression.category) {
+          const stickerKey = String(groupOpenid);
+          const lastSent = stickerCooldowns.get(stickerKey) || 0;
+          if (Date.now() - lastSent >= 8 * 60 * 1000) {
+            try {
+              const remembered = await pickStickerMemory(groupOpenid, expression.category);
+              if (remembered) {
+                const imageUrl = await getStickerMemoryImage(remembered);
+                await client.sendImage(target, { url: imageUrl });
+                stickerCooldowns.set(stickerKey, Date.now());
+                void markStickerUsed(remembered.id).catch(error => logger.warn({ error }, 'Could not update sticker usage'));
+                logger.info({ category: expression.category, groupId: groupOpenid }, 'Sent AI-selected mood sticker');
+              } else {
+                logger.debug({ category: expression.category, groupId: groupOpenid }, 'No saved sticker matches AI-selected mood');
+              }
+            } catch (stickerError) {
+              logger.warn({ error: stickerError, category: expression.category }, 'AI-selected mood sticker could not be sent');
+            }
+          }
+        }
+        return;
       } catch (err) {
         logger.error({ err, kind, durationMs: Date.now() - requestStartedAt }, 'AI reply failed');
         if (kind !== 'group') persistState(logger);

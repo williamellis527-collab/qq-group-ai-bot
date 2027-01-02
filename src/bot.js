@@ -616,17 +616,7 @@ export function createBot({ client, logger }) {
         }
       }
 
-      // Archive likely group stickers in the background; duplicate hashes are checked before AI vision.
-      const manualStickerSave = text.startsWith('/收藏表情包') || text.startsWith('收藏表情包');
-      if (kind === 'group' && groupOpenid && inboundImageAttachments.length && !manualStickerSave) {
-        void (async () => {
-          for (const attachment of inboundImageAttachments) {
-            const saved = await archiveSticker({ groupId: groupOpenid, memberId: userId, attachment, logger });
-            if (saved.saved) logger.info({ groupId: groupOpenid, category: saved.category }, 'Automatically remembered a group sticker');
-            if (saved.limitReached) break;
-          }
-        })().catch(error => logger.warn({ error }, 'Background sticker-memory processing failed'));
-      }
+      // Sticker memory is manual-only: ordinary inbound images never trigger AI classification or storage.
 
       // A group @ with no text is still a valid request; acknowledge it.
       if (!text && !imageInputs.length) {
@@ -1087,6 +1077,7 @@ export function createBot({ client, logger }) {
             }
             case '收藏表情包': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中发送「/收藏表情包」并附带一张图片哦。');
+              if (!isAdmin(userId)) return reply(target, '表情包收藏目前只开放给机器人主人手动操作哦。');
               if (!inboundImageAttachments.length) return reply(target, '请把「/收藏表情包」和你想保存的图片一起发送。');
               const saved = await archiveSticker({ groupId: groupOpenid, memberId: userId, attachment: inboundImageAttachments[0], manual: true, logger });
               if (saved.saved) return reply(target, `💾 已收藏这张表情包！分类：${saved.category}。发送「/表情包收藏夹」可以查看。`);

@@ -1128,17 +1128,43 @@ export function createBot({ client, logger }) {
             case '表情包':
             case '随机表情包': {
               const category = name.toLowerCase() === '随机表情包' ? '' : arg.trim();
-              const remembered = kind === 'group' && groupOpenid ? await pickStickerMemory(groupOpenid, category) : null;
-              if (remembered) {
-                const url = await getStickerMemoryImage(remembered);
-                await client.sendImage(target, { url });
-                void markStickerUsed(remembered.id).catch(error => logger.warn({ error }, 'Could not update sticker usage'));
-                return;
+              let remembered = null;
+              if (kind === 'group' && groupOpenid) {
+                try {
+                  remembered = await pickStickerMemory(groupOpenid, category);
+                } catch (memoryError) {
+                  logger.warn({ error: String(memoryError?.message || memoryError).slice(0, 180) },
+                    'Cloud sticker lookup failed; trying local sticker fallback');
+                }
               }
-              const sticker = !category ? await randomSticker() : await findSticker(category);
-              if (!sticker) return reply(target, '本群收藏夹里还没有匹配的表情包哦。发图让我认识新表情包，或使用「收藏表情包」手动收藏。');
-              await client.sendImage(target, { localPath: sticker.path });
-              return;
+              if (remembered) {
+                try {
+                  const url = await getStickerMemoryImage(remembered);
+                  await client.sendImage(target, { url });
+                  void markStickerUsed(remembered.id).catch(error => logger.warn({ error }, 'Could not update sticker usage'));
+                  return;
+                } catch (sendError) {
+                  logger.warn({ error: String(sendError?.message || sendError).slice(0, 180) },
+                    'Cloud sticker delivery failed; trying local sticker fallback');
+                }
+              }
+              let sticker = null;
+              try {
+                sticker = !category ? await randomSticker() : await findSticker(category);
+              } catch (localError) {
+                logger.warn({ error: String(localError?.message || localError).slice(0, 180) },
+                  'Local sticker lookup failed');
+              }
+              if (!sticker) {
+                return reply(target, '暂时找不到可发送的表情包。云端收藏夹可能暂时不可用，而且本地备用表情素材也为空；你可以稍后再试，或手动收藏图片。');
+              }
+              try {
+                await client.sendImage(target, { localPath: sticker.path });
+                return;
+              } catch (sendError) {
+                logger.error({ error: sendError, command: name }, 'Random sticker delivery failed');
+                return reply(target, '找到表情包了，但 QQ 暂时没有发送成功，请稍后再试。');
+              }
             }
             case 'ping': return reply(target, 'pong 🏓 机器人运行正常。');
             case 'coin': return reply(target, randomInt(2) ? '🪙 正面！' : '🪙 反面！');
@@ -1164,6 +1190,14 @@ export function createBot({ client, logger }) {
           recordMonitorError('command', err, logger, { command: name });
           return reply(target, '执行失败了，请稍后再试。');
         }
+      }
+
+      // A sticker/image posted without addressing the bot is not a conversational follow-up.
+      // This prevents image-only reactions from reopening the previous AI conversation.
+      if (kind === 'group' && !isBotMentioned && inboundImageAttachments.length > 0 &&
+          !/(?:小助手|机器人|AI助手|助手)/.test(text)) {
+        logger.debug({ rawEventType, attachmentCount: inboundImageAttachments.length }, 'Ignored unaddressed group image/sticker');
+        return;
       }
 
       const profileKey = memoryKey(kind, groupOpenid || target.targetId, userId);

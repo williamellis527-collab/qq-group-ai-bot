@@ -596,8 +596,8 @@ export function createBot({ client, logger }) {
       // Admin-controlled, per-group quiet mode. The expiry is persisted so a restart
       // cannot unexpectedly wake the bot before the requested quiet period ends.
       if (kind === 'group' && groupOpenid) {
-        const resumeCommand = /^(?:\\/)?(?:恢复说话|解除静默|解除闭嘴|可以说话了)$/.test(text);
-        const silenceCommand = text.match(/^(?:\\/)?(?:闭嘴|安静|别说话|停止说话)(?:\\s*(\\d{1,3})\\s*(秒|分钟|分|小时|时))?$/);
+        const resumeCommand = /^(?:\/)?(?:恢复说话|解除静默|解除闭嘴|可以说话了)$/.test(text);
+        const silenceCommand = text.match(/^(?:\/)?(?:闭嘴|安静|别说话|停止说话)(?:\s*(\d{1,3})\s*(秒|分钟|分|小时|时))?$/);
         if (resumeCommand) {
           if (!isAdmin(userId)) {
             if ((groupSilenceUntil.get(groupOpenid) || 0) <= Date.now()) {

@@ -9,6 +9,20 @@ test('collects and deduplicates image attachments from normalized and raw QQ eve
   assert.equal(result[0].url, image.url);
 });
 
+test('collects an image from a quoted message element', () => {
+  const quotedImage = { content_type: 'image/gif', url: 'https://example.com/quoted.gif' };
+  const result = getImageAttachments({ msg_elements: [{ content: 'quoted sticker', attachments: [quotedImage] }] }, {});
+  assert.equal(result.length, 1);
+  assert.equal(result[0].url, quotedImage.url);
+});
+
+test('collects quoted images from the raw QQ event and deduplicates them', () => {
+  const quotedImage = { content_type: 'image/png', url: 'https://example.com/reply.png' };
+  const result = getImageAttachments({}, { msg_elements: [{ attachments: [quotedImage] }] });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].url, quotedImage.url);
+});
+
 test('ignores non-image attachments and caps the number of images', () => {
   const attachments = Array.from({ length: 5 }, (_, i) => ({ content_type: 'image/jpeg', url: `https://example.com/${i}.jpg` }));
   attachments.push({ content_type: 'text/plain', url: 'https://example.com/note.txt' });

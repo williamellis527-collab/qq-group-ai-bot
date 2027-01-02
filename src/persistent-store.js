@@ -15,7 +15,7 @@ const LEGACY_STATE_ID = '11111111-1111-4111-8111-111111111111';
 const STATE_FIELDS = [
   'conversations', 'groupRecentMessages', 'lastConversationActivity',
   'seenGroupMembers', 'groupScores', 'rpgPlayers', 'dailyCheckins',
-  'groupModerationSettings', 'userMemories', 'memorySettings',
+  'groupModerationSettings', 'groupSilenceUntil', 'userMemories', 'memorySettings',
   'personalityProfiles', 'holidayGreetingsSent', 'userNicknames',
   'groupRules', 'groupActivityStats'
 ];
@@ -392,6 +392,7 @@ export function saveBotState(state, logger) {
     rpgPlayers: [...(state.rpgPlayers || new Map()).entries()],
     dailyCheckins: [...state.dailyCheckins.entries()],
     groupModerationSettings: [...state.groupModerationSettings.entries()],
+    groupSilenceUntil: [...(state.groupSilenceUntil || new Map()).entries()],
     userMemories: [...state.userMemories.entries()],
     memorySettings: [...(state.memorySettings || new Map()).entries()],
     personalityProfiles: [...(state.personalityProfiles || new Map()).entries()],

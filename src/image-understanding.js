@@ -9,10 +9,21 @@ function isImageAttachment(attachment) {
   return type.startsWith('image/') || /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(filename) || /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(url);
 }
 
+function collectMessageElementAttachments(elements, depth = 0) {
+  if (!Array.isArray(elements) || depth > 3) return [];
+  return elements.flatMap(element => [
+    ...(Array.isArray(element?.attachments) ? element.attachments : []),
+    ...collectMessageElementAttachments(element?.msg_elements, depth + 1)
+  ]);
+}
+
 export function getImageAttachments(message, raw = {}) {
   const all = [
     ...(Array.isArray(message?.attachments) ? message.attachments : []),
-    ...(Array.isArray(raw?.attachments) ? raw.attachments : [])
+    ...(Array.isArray(raw?.attachments) ? raw.attachments : []),
+    ...collectMessageElementAttachments(message?.msg_elements),
+    ...collectMessageElementAttachments(raw?.msg_elements),
+    ...collectMessageElementAttachments(raw?.message?.msg_elements)
   ];
   const seen = new Set();
   return all.filter(item => {

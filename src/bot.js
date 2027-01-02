@@ -1076,24 +1076,24 @@ export function createBot({ client, logger }) {
               return;
             }
             case '收藏表情包': {
-              if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中发送「/收藏表情包」并附带一张图片哦。');
+              if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中发送「收藏表情包」并附带一张图片哦。');
               if (!isAdmin(userId)) return reply(target, '表情包收藏目前只开放给机器人主人手动操作哦。');
-              if (!inboundImageAttachments.length) return reply(target, '请把「/收藏表情包」和你想保存的图片一起发送。');
+              if (!inboundImageAttachments.length) return reply(target, '请把「收藏表情包」和你想保存的图片一起发送。');
               const saved = await archiveSticker({ groupId: groupOpenid, memberId: userId, attachment: inboundImageAttachments[0], manual: true, logger });
-              if (saved.saved) return reply(target, `💾 已收藏这张表情包！分类：${saved.category}。发送「/表情包收藏夹」可以查看。`);
+              if (saved.saved) return reply(target, `💾 已收藏这张表情包！分类：${saved.category}。发送「表情包收藏夹」可以查看。`);
               if (saved.duplicate) return reply(target, '这张图片已经在本群收藏夹里啦，不重复保存。');
               return reply(target, `这次没能收藏成功：${saved.reason || '请稍后重试'}。`);
             }
             case '表情包收藏夹': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '表情包收藏夹需要在群聊中查看哦。');
               const items = await listStickerMemory(groupOpenid, 30);
-              if (!items.length) return reply(target, '本群还没有收藏表情包。发一张表情包，或使用「/收藏表情包」手动收藏。');
-              return reply(target, `🗂️ 本群表情包收藏夹（最近 ${items.length} 张）\n` + items.map((item, index) => `${index + 1}. ${item.category}｜${(item.tags || []).join('、') || '暂无标签'}｜编号 ${item.id}`).join('\n') + '\n\n删除请发送：/删除表情包 完整编号');
+              if (!items.length) return reply(target, '本群还没有收藏表情包。发一张表情包，或使用「收藏表情包」手动收藏。');
+              return reply(target, `🗂️ 本群表情包收藏夹（最近 ${items.length} 张）\n` + items.map((item, index) => `${index + 1}. ${item.category}｜${(item.tags || []).join('、') || '暂无标签'}｜编号 ${item.id}`).join('\n') + '\n\n删除请发送：删除表情包 完整编号');
             }
             case '删除表情包': {
               if (kind !== 'group' || !groupOpenid) return reply(target, '请在群聊中删除本群收藏的表情包哦。');
               const id = arg.trim();
-              if (!/^[0-9a-f-]{36}$/i.test(id)) return reply(target, '请先发送「/表情包收藏夹」，再复制要删除图片的完整编号。');
+              if (!/^[0-9a-f-]{36}$/i.test(id)) return reply(target, '请先发送「表情包收藏夹」，再复制要删除图片的完整编号。');
               const deleted = await deleteStickerMemory(groupOpenid, id);
               return reply(target, deleted ? '🧹 已从本群收藏夹删除这张表情包。' : '没有找到这条收藏记录。');
             }
@@ -1108,7 +1108,7 @@ export function createBot({ client, logger }) {
                 return;
               }
               const sticker = !category ? await randomSticker() : await findSticker(category);
-              if (!sticker) return reply(target, '本群收藏夹里还没有匹配的表情包哦。发图让我认识新表情包，或使用「/收藏表情包」手动收藏。');
+              if (!sticker) return reply(target, '本群收藏夹里还没有匹配的表情包哦。发图让我认识新表情包，或使用「收藏表情包」手动收藏。');
               await client.sendImage(target, { localPath: sticker.path });
               return;
             }
